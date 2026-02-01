@@ -12,9 +12,11 @@ terraform.tfvars
 *.tfvars
 !terraform.tfvars.example
 
-# Ansible secrets
-secrets.yml
-secrets.yaml
+# Secrets structure
+secrets/environments/
+secrets/*.yml
+secrets/*.yaml
+!secrets/templates/
 vault_pass.txt
 .vault_pass
 
