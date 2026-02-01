@@ -20,17 +20,17 @@ users = {
     subnet_cidr = "192.168.10.0/24"
     gateway     = "192.168.10.1"
     
-    # Pontos de acesso externo (únicos com acesso ao mundo)
+    # Pontos de acesso externo (únicos com mapeamento para host)
     external_access = {
-      ssh_gateway = { ssh_port = 2221, cpus = 1, memory = "1g" }
-      vpn_server  = { ssh_port = 2222, vpn_port = 51820, cpus = 1, memory = "1g" }
+      control    = { ssh_port = 2221, cpus = 2, memory = "2g" }  # Único acesso SSH
+      vpn_server = { ssh_port = 2222, vpn_port = 51820, cpus = 1, memory = "1g" }  # VPN + SSH
     }
     
-    # VMs internas (isoladas, sem acesso externo direto)
+    # VMs internas (rede isolada, SEM portas mapeadas para host)
     internal_vms = {
-      control = { ssh_port = 2223, cpus = 2, memory = "2g" }
-      vm1     = { ssh_port = 2224, cpus = 1, memory = "1g" }
-      vm2     = { ssh_port = 2225, cpus = 1, memory = "1g" }
+      firewall = { cpus = 1, memory = "1g" }   # VM Firewall/NAT 
+      vm1      = { cpus = 1, memory = "1g" }   # VM Worker
+      vm2      = { cpus = 1, memory = "1g" }   # VM Worker
     }
   }
   
@@ -39,12 +39,13 @@ users = {
   #   subnet_cidr = "192.168.20.0/24"
   #   gateway     = "192.168.20.1"
   #   external_access = {
-  #     ssh_gateway = { ssh_port = 2231, cpus = 1, memory = "1g" }
-  #     vpn_server  = { ssh_port = 2232, vpn_port = 51821, cpus = 1, memory = "1g" }
+  #     control    = { ssh_port = 2231, cpus = 2, memory = "2g" }
+  #     vpn_server = { ssh_port = 2232, vpn_port = 51821, cpus = 1, memory = "1g" }
   #   }
   #   internal_vms = {
-  #     control = { ssh_port = 2233, cpus = 2, memory = "2g" }
-  #     vm1     = { ssh_port = 2234, cpus = 1, memory = "1g" }
+  #     firewall = { cpus = 1, memory = "1g" }
+  #     vm1      = { cpus = 1, memory = "1g" }
+  #     vm2      = { cpus = 1, memory = "1g" }
   #   }
   # }
 }

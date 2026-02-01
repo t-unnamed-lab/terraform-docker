@@ -35,17 +35,25 @@ output "volume_names" {
 
 # Quick access outputs for common operations
 output "ssh_commands" {
-  description = "SSH commands to access VMs"
+  description = "SSH commands to access VMs with external access"
   value = {
     for user_name, user_config in var.users :
-    user_name => {
-      ssh_gateway = "ssh -p ${user_config.external_access.ssh_gateway.ssh_port} ansible@localhost"
-      vpn_server  = "ssh -p ${user_config.external_access.vpn_server.ssh_port} ansible@localhost"
-      internal_vms = {
-        for vm_name, vm_config in user_config.internal_vms :
-        vm_name => "ssh -p ${vm_config.ssh_port} ansible@localhost"
+    user_name => merge(
+      # Control VM (se existir)
+      user_config.external_access.control != null ? {
+        control = "ssh -p ${user_config.external_access.control.ssh_port} ansible@localhost"
+      } : {},
+      
+      # VPN Server
+      {
+        vpn_server = "ssh -p ${user_config.external_access.vpn_server.ssh_port} ansible@localhost"
+      },
+      
+      # Nota sobre VMs internas
+      {
+        internal_note = "VMs internas (firewall, vm1, vm2) não têm acesso SSH direto - use Control VM ou VPN para acessar"
       }
-    }
+    )
   }
 }
 

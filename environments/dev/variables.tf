@@ -21,11 +21,11 @@ variable "users" {
     
     # Pontos de acesso externo (únicos com acesso ao mundo)
     external_access = object({
-      ssh_gateway = object({
+      control = optional(object({
         ssh_port = number
         cpus     = optional(number, 1)
         memory   = optional(string, "1g")
-      })
+      }))
       vpn_server = object({
         ssh_port   = number
         vpn_port   = optional(number, 51820)
@@ -36,7 +36,6 @@ variable "users" {
     
     # VMs internas (sem acesso externo direto)
     internal_vms = map(object({
-      ssh_port = number
       cpus     = optional(number, 1)
       memory   = optional(string, "1g")
     }))

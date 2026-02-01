@@ -1,0 +1,72 @@
+# =============================================================================
+# TERRAFORM VARIABLES EXAMPLE
+# =============================================================================
+# 
+# 1. Copie este arquivo para terraform.tfvars:
+#    cp terraform.tfvars.example terraform.tfvars
+# 
+# 2. Configure seus secrets no arquivo secrets.yml:
+#    ansible-vault create secrets.yml
+# 
+# 3. Use o script helper para carregar as variáveis:
+#    ./scripts/load-secrets.sh
+# 
+# =============================================================================
+
+# Configuração de usuários com redes isoladas
+# IMPORTANTE: As chaves SSH devem ser definidas no arquivo secrets.yml
+users = {
+  rafael = {
+    subnet_cidr = "192.168.10.0/24"
+    gateway     = "192.168.10.1"
+    
+    # Pontos de acesso externo (únicos com acesso ao mundo)
+    external_access = {
+      control    = { ssh_port = 2221, cpus = 2, memory = "2g" }
+      vpn_server = { ssh_port = 2222, vpn_port = 51820, cpus = 1, memory = "1g" }
+    }
+    
+    # VMs internas (isoladas, sem acesso externo direto)
+    internal_vms = {
+      firewall = { cpus = 1, memory = "1g" }
+      vm1      = { cpus = 1, memory = "1g" }
+      vm2      = { cpus = 1, memory = "1g" }
+    }
+  }
+  
+  # Adicione mais usuários conforme necessário
+  # alice = {
+  #   subnet_cidr = "192.168.20.0/24"
+  #   gateway     = "192.168.20.1"
+  #   external_access = {
+  #     control    = { ssh_port = 2231, cpus = 2, memory = "2g" }
+  #     vpn_server = { ssh_port = 2232, vpn_port = 51821, cpus = 1, memory = "1g" }
+  #   }
+  #   internal_vms = {
+  #     firewall = { cpus = 1, memory = "1g" }
+  #     vm1      = { cpus = 1, memory = "1g" }
+  #   }
+  # }
+}
+
+# Configurações gerais
+cloud_init_domain = "lab.local"
+cloud_init_timezone = "America/Sao_Paulo"
+cloud_init_interface = "eth0"
+cloud_init_dns_servers = ["1.1.1.1", "8.8.8.8"]
+
+# ATENÇÃO: NÃO defina ssh_authorized_keys aqui!
+# Use o arquivo secrets.yml criptografado com ansible-vault
+# Exemplo de comando: ansible-vault create secrets.yml
+#
+# Conteúdo do secrets.yml:
+# ---
+# ssh_authorized_keys:
+#   - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI... user@host"
+#   - "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAB... admin@company"
+# 
+# default_ansible_password: "sua_senha_segura_aqui"
+# wireguard_keys:
+#   rafael:
+#     private_key: "chave_privada_wireguard"
+#     public_key: "chave_publica_wireguard"
