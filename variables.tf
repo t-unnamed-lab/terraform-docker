@@ -75,7 +75,30 @@ variable "cloud_init_timezone" {
 variable "cloud_init_ssh_authorized_keys" {
   description = "Chaves SSH aplicadas via cloud-init (para o usuario ansible)"
   type        = list(string)
+  sensitive   = true  # Marcar como sensível
   default     = []
+}
+
+# Variáveis de secrets carregadas do ansible-vault
+variable "default_ansible_password" {
+  description = "Senha padrão do usuário ansible (carregada do secrets.yml)"
+  type        = string
+  sensitive   = true
+  default     = "ansible"  # Fallback para desenvolvimento
+}
+
+variable "user_passwords" {
+  description = "Senhas específicas por usuário (carregadas do secrets.yml)"
+  type        = map(string)
+  sensitive   = true
+  default     = {}
+}
+
+variable "api_tokens" {
+  description = "Tokens de API e chaves (carregados do secrets.yml)"
+  type        = map(string)
+  sensitive   = true
+  default     = {}
 }
 
 variable "cloud_init_interface" {

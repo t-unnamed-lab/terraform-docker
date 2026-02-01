@@ -83,6 +83,7 @@ resource "local_file" "cloud_init_user_data" {
         prefix              = split("/", each.value.subnet_cidr)[1]
         gateway             = each.value.gateway
         dns_servers         = var.cloud_init_dns_servers
+        default_ansible_password = var.default_ansible_password
       },
       # Adicionar variáveis específicas para VPN se necessário
       each.value.service_type == "vpn-server" ? {

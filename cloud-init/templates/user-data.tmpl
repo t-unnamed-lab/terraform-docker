@@ -32,7 +32,7 @@ users:
 ssh_pwauth: true
 chpasswd:
   list: |
-    ansible:ansible
+    ansible:${default_ansible_password}
   expire: false
 
 runcmd:
