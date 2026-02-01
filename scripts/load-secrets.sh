@@ -19,10 +19,12 @@ set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
-SECRETS_FILE="$PROJECT_DIR/secrets.yml"
-ENV_DIR="${PROJECT_DIR}/environments/${ENVIRONMENT:-dev}"
+SECRETS_DIR="$PROJECT_DIR/secrets"
+ENVIRONMENT=${ENVIRONMENT:-dev}
+SECRETS_FILE="$SECRETS_DIR/environments/$ENVIRONMENT/secrets.yml"
+ENV_DIR="${PROJECT_DIR}/environments/${ENVIRONMENT}"
 TFVARS_FILE="$ENV_DIR/terraform.tfvars"
-VAULT_PASS_FILE="$PROJECT_DIR/.vault_pass"
+VAULT_PASS_FILE="$SECRETS_DIR/.vault_pass"
 
 # Cores para output
 RED='\033[0;31m'
@@ -75,10 +77,12 @@ create_secrets() {
     fi
     
     # Verificar se existe exemplo
-    if [[ -f "$PROJECT_DIR/secrets.yml.example" ]]; then
+    if [[ -f "$SECRETS_DIR/templates/secrets.yml.example" ]]; then
         log_info "Usando template do secrets.yml.example..."
-        ansible-vault create "$SECRETS_FILE" < "$PROJECT_DIR/secrets.yml.example"
+        mkdir -p "$(dirname "$SECRETS_FILE")"
+        ansible-vault create "$SECRETS_FILE" < "$SECRETS_DIR/templates/secrets.yml.example"
     else
+        mkdir -p "$(dirname "$SECRETS_FILE")"
         ansible-vault create "$SECRETS_FILE"
     fi
     
@@ -157,8 +161,9 @@ load_secrets_to_terraform() {
     
     # Backup do terraform.tfvars existente
     if [[ -f "$TFVARS_FILE" ]]; then
-        cp "$TFVARS_FILE" "${TFVARS_FILE}.backup.$(date +%s)"
-        log_info "Backup criado: ${TFVARS_FILE}.backup.$(date +%s)"
+        mkdir -p "$SECRETS_DIR/backups"
+        cp "$TFVARS_FILE" "$SECRETS_DIR/backups/terraform.tfvars.backup.$(date +%s)"
+        log_info "Backup criado: $SECRETS_DIR/backups/terraform.tfvars.backup.$(date +%s)"
     fi
     
     log_info "Decriptando secrets..."
