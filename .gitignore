@@ -9,7 +9,7 @@ cloud-init/rendered/
 
 # Terraform secrets and variables
 terraform.tfvars
-*.tfvars
+*.tfvars*
 !terraform.tfvars.example
 
 # Secrets structure

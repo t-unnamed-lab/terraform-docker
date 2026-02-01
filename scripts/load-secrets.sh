@@ -172,11 +172,16 @@ load_secrets_to_terraform() {
     
     # Extrair chaves SSH
     local ssh_keys
-    ssh_keys=$(echo "$decrypted_content" | yq eval '.ssh_authorized_keys' - 2>/dev/null || echo "[]")
+    ssh_keys=$(echo "$decrypted_content" | yq eval '.ssh_authorized_keys | @json' - 2>/dev/null || echo '[]')
     
     # Extrair senha padrão do ansible
     local ansible_password
     ansible_password=$(echo "$decrypted_content" | yq eval '.default_ansible_password' - 2>/dev/null || echo '"ansible"')
+    
+    # Garantir que a senha tem aspas
+    if [[ ! "$ansible_password" =~ ^\".*\"$ ]]; then
+        ansible_password="\"$ansible_password\""
+    fi
     
     # Criar terraform.tfvars baseado no exemplo
     log_info "Criando terraform.tfvars..."
@@ -194,6 +199,7 @@ load_secrets_to_terraform() {
 cloud_init_ssh_authorized_keys = $ssh_keys
 
 default_ansible_password = $ansible_password
+
 EOF
     
     log_success "terraform.tfvars criado com secrets carregados!"

@@ -15,6 +15,7 @@ output "security_summary" {
 output "ansible_inventory" {
   description = "Ansible inventory in JSON format for automation"
   value       = module.vm_infrastructure.ansible_inventory
+  sensitive   = true
 }
 
 output "container_names" {
