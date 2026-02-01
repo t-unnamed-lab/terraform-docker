@@ -80,10 +80,10 @@ create_secrets() {
     if [[ -f "$SECRETS_DIR/templates/secrets.yml.example" ]]; then
         log_info "Usando template do secrets.yml.example..."
         mkdir -p "$(dirname "$SECRETS_FILE")"
-        ansible-vault create "$SECRETS_FILE" < "$SECRETS_DIR/templates/secrets.yml.example"
+        ansible-vault create "$SECRETS_FILE" --vault-password-file="$VAULT_PASS_FILE" < "$SECRETS_DIR/templates/secrets.yml.example"
     else
         mkdir -p "$(dirname "$SECRETS_FILE")"
-        ansible-vault create "$SECRETS_FILE"
+        ansible-vault create "$SECRETS_FILE" --vault-password-file="$VAULT_PASS_FILE"
     fi
     
     log_success "Arquivo de secrets criado com sucesso!"
@@ -100,7 +100,7 @@ edit_secrets() {
         exit 1
     fi
     
-    ansible-vault edit "$SECRETS_FILE"
+    ansible-vault edit "$SECRETS_FILE" --vault-password-file="$VAULT_PASS_FILE"
     log_success "Arquivo de secrets editado com sucesso!"
 }
 
@@ -114,13 +114,13 @@ validate_secrets() {
     fi
     
     # Verificar se o arquivo pode ser decriptado
-    if ansible-vault view "$SECRETS_FILE" >/dev/null 2>&1; then
+    if ansible-vault view "$SECRETS_FILE" --vault-password-file="$VAULT_PASS_FILE" >/dev/null 2>&1; then
         log_success "Arquivo de secrets válido!"
         
         # Verificar campos obrigatórios
         log_info "Verificando campos obrigatórios..."
         local decrypted_content
-        decrypted_content=$(ansible-vault view "$SECRETS_FILE" 2>/dev/null)
+        decrypted_content=$(ansible-vault view "$SECRETS_FILE" --vault-password-file="$VAULT_PASS_FILE" 2>/dev/null)
         
         local required_fields=("ssh_authorized_keys" "default_ansible_password")
         local missing_fields=()
@@ -209,7 +209,7 @@ rotate_vault_password() {
         exit 1
     fi
     
-    ansible-vault rekey "$SECRETS_FILE"
+    ansible-vault rekey "$SECRETS_FILE" --vault-password-file="$VAULT_PASS_FILE"
     log_success "Senha do vault rotacionada com sucesso!"
 }
 

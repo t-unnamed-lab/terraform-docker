@@ -24,6 +24,9 @@ ENV_DIR := environments/$(ENVIRONMENT)
 SECRETS_SCRIPT := scripts/load-secrets.sh
 MANAGE_SCRIPT := manage.sh
 
+# Configuração Ansible Vault para uso automático
+export ANSIBLE_VAULT_PASSWORD_FILE := $(PWD)/secrets/.vault_pass
+
 # Cores para output
 GREEN := \033[0;32m
 YELLOW := \033[1;33m
