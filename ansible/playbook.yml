@@ -1,0 +1,14 @@
+- hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Verify systemd is running
+      command: systemctl is-system-running
+      register: systemd_state
+      changed_when: false
+      failed_when: false
+
+    - name: Create marker file
+      file:
+        path: /tmp/hello-from-ansible
+        state: touch
