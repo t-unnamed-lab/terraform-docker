@@ -107,7 +107,8 @@ secrets-genkeys: ## 🔒 Gerar chaves WireGuard
 
 secrets-backup: ## 🔒 Criar backup dos secrets
 	@echo "$(BLUE)💾 Criando backup dos secrets...$(NC)"
-	@cp secrets.yml secrets.yml.backup.$$(date +%Y%m%d_%H%M%S) 2>/dev/null || true
+	@mkdir -p secrets/backups
+	@cp secrets/environments/$(ENVIRONMENT)/secrets.yml secrets/backups/secrets.yml.backup.$$(date +%Y%m%d_%H%M%S) 2>/dev/null || true
 	@echo "$(GREEN)✅ Backup criado!$(NC)"
 
 # =============================================================================
