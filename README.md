@@ -7,7 +7,7 @@ Infraestrutura completa de VMs simuladas com Docker, seguindo as melhores práti
 ```
 terraform/
 ├── environments/           # 🌍 Configurações por ambiente
-│   ├── dev/               #     Desenvolvimento  
+│   ├── dev/               #     Desenvolvimento
 │   ├── staging/           #     Homologação
 │   └── prod/              #     Produção
 ├── modules/               # 📦 Módulos reutilizáveis
@@ -22,12 +22,14 @@ terraform/
 ## 🔒 Modelo de Segurança
 
 ### 🛡️ **Isolamento por Usuário**
+
 - **Rede isolada** para cada usuário (192.168.X.0/24)
 - **Apenas 2 pontos de acesso externo** por usuário:
   - **SSH Gateway** (porta 2221+)
   - **VPN Server** (porta 51820+)
 
 ### 🔐 **VMs Internas Protegidas**
+
 - **Sem acesso direto à internet**
 - Acesso apenas via SSH Gateway ou VPN
 - Comunicação interna livre dentro da subnet
@@ -58,6 +60,7 @@ terraform/
 ## 🚀 Início Rápido
 
 ### **1. Configuração Inicial**
+
 ```bash
 # Verificar dependências e configurar secrets
 make setup
@@ -69,6 +72,7 @@ make secrets-load        # Carregar para terraform.tfvars
 ```
 
 ### **2. Infraestrutura**
+
 ```bash
 # Planejar mudanças
 make plan
@@ -81,11 +85,12 @@ make status
 ```
 
 ### **3. Acesso às VMs**
+
 ```bash
 # SSH no gateway
 make ssh USER=rafael VM=ssh_gateway
 
-# SSH na VM de controle  
+# SSH na VM de controle
 make ssh USER=rafael VM=control
 
 # SSH em worker VM
@@ -95,6 +100,7 @@ make ssh USER=rafael VM=vm1
 ## 📋 Comandos Principais
 
 ### 🔒 **Secrets Management**
+
 ```bash
 make secrets-create      # Criar arquivo de secrets criptografado
 make secrets-edit        # Editar secrets existentes
@@ -105,6 +111,7 @@ make secrets-genkeys     # Gerar chaves WireGuard
 ```
 
 ### 🚀 **Infraestrutura**
+
 ```bash
 make plan               # Planejar mudanças
 make apply              # Aplicar infraestrutura
@@ -114,15 +121,17 @@ make tf-validate        # Validar configuração
 ```
 
 ### 🐳 **Docker Management**
+
 ```bash
 make docker-status      # Status dos containers
 make docker-logs CONTAINER=dev-rafael-ssh-gateway
-make docker-shell CONTAINER=dev-rafael-control  
+make docker-shell CONTAINER=dev-rafael-control
 make docker-stop-all    # Parar todos os containers
 make docker-clean       # Limpeza completa
 ```
 
 ### 🛠️ **Utilities**
+
 ```bash
 make ssh USER=rafael VM=control  # SSH em VM específica
 make list-vms                    # Listar VMs disponíveis
@@ -134,6 +143,7 @@ make info                        # Informações do projeto
 ## 🔧 Configuração
 
 ### **Secrets (secrets.yml)**
+
 ```yaml
 ---
 ssh_authorized_keys:
@@ -143,25 +153,26 @@ default_ansible_password: "sua_senha_super_segura_2024!"
 
 wireguard_keys:
   rafael:
-    private_key: ""  # Gerado automaticamente
-    public_key: ""   # Gerado automaticamente
+    private_key: "" # Gerado automaticamente
+    public_key: "" # Gerado automaticamente
 
 user_passwords:
   rafael: "senha_específica_rafael"
 ```
 
 ### **Usuários (terraform.tfvars)**
+
 ```hcl
 users = {
   rafael = {
     subnet_cidr = "192.168.10.0/24"
     gateway     = "192.168.10.1"
-    
+
     external_access = {
       ssh_gateway = { ssh_port = 2221, cpus = 1, memory = "1g" }
       vpn_server  = { ssh_port = 2222, vpn_port = 51820, cpus = 1, memory = "1g" }
     }
-    
+
     internal_vms = {
       control = { ssh_port = 2223, cpus = 2, memory = "2g" }
       vm1     = { ssh_port = 2224, cpus = 1, memory = "1g" }
@@ -179,7 +190,7 @@ make env-dev
 make apply
 
 # Staging
-make env-staging  
+make env-staging
 make apply
 
 # Produção
@@ -190,30 +201,35 @@ make apply
 ## 📦 Estrutura Modular
 
 ### **Module: vm-infrastructure**
+
 - **Input**: Configuração de usuários e VMs
 - **Output**: Infraestrutura Docker + Ansible inventory
 - **Features**: Isolamento, cloud-init, redes por usuário
 
 ### **Environments**
+
 - **dev**: Desenvolvimento local
-- **staging**: Homologação  
+- **staging**: Homologação
 - **prod**: Produção
 
 ## 🔐 Segurança
 
 ### ✅ **Protegido**
+
 - ✅ `secrets.yml` - Criptografado com ansible-vault
 - ✅ `terraform.tfvars` - No .gitignore
 - ✅ Variáveis marcadas como `sensitive = true`
 - ✅ Backups automáticos com timestamp
 
 ### ❌ **Nunca Commitar**
+
 - ❌ `secrets.yml`
-- ❌ `terraform.tfvars`  
+- ❌ `terraform.tfvars`
 - ❌ `.vault_pass`
 - ❌ `*.env`
 
 ### 🚨 **Emergência**
+
 ```bash
 make emergency-stop     # Parada completa de emergência
 make secrets-rotate     # Rotacionar senhas
@@ -229,29 +245,34 @@ make backup            # Backup completo
 ## 🛟 Troubleshooting
 
 ### **Erro: "ansible-vault not found"**
+
 ```bash
 brew install ansible
 # ou
 pip install ansible
 ```
 
-### **Erro: "yq not found"**  
+### **Erro: "yq not found"**
+
 ```bash
 brew install yq
 ```
 
 ### **Erro: "Wrong password"**
+
 ```bash
 make secrets-rotate     # Trocar senha do vault
 ```
 
 ### **Containers não iniciam**
+
 ```bash
 make docker-clean       # Limpeza completa
 make apply              # Recriar infraestrutura
 ```
 
 ### **SSH não conecta**
+
 ```bash
 make docker-status      # Verificar containers
 make list-vms          # Verificar portas
