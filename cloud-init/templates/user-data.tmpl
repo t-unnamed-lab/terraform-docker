@@ -1,0 +1,39 @@
+#cloud-config
+hostname: ${hostname}
+fqdn: ${hostname}.${domain}
+manage_etc_hosts: true
+timezone: ${timezone}
+
+network:
+  version: 2
+  ethernets:
+    ${interface}:
+      dhcp4: false
+      addresses:
+        - ${ip_address}/${prefix}
+      gateway4: ${gateway}
+      nameservers:
+        addresses:
+%{ for dns in dns_servers ~}
+          - ${dns}
+%{ endfor ~}
+
+users:
+  - name: ansible
+    groups: sudo
+    shell: /bin/bash
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    lock_passwd: false
+    ssh_authorized_keys:
+%{ for key in ssh_authorized_keys ~}
+      - ${key}
+%{ endfor ~}
+
+ssh_pwauth: true
+chpasswd:
+  list: |
+    ansible:ansible
+  expire: false
+
+runcmd:
+  - [ sh, -c, "echo cloud-init ok > /etc/cloud/cloud-init.done" ]
