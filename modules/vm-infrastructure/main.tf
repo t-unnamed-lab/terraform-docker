@@ -1,7 +1,27 @@
-provider "docker" {}
+# =============================================================================
+# VM INFRASTRUCTURE MODULE
+# =============================================================================
+# 
+# Este módulo fornece infraestrutura de VMs isoladas com Docker,
+# incluindo SSH Gateway, VPN Server e VMs internas por usuário.
+#
+# =============================================================================
+
+terraform {
+  required_providers {
+    docker = {
+      source  = "kreuzwerker/docker"
+      version = "~> 3.0"
+    }
+    local = {
+      source  = "hashicorp/local"
+      version = "~> 2.0"
+    }
+  }
+}
 
 locals {
-  cloud_init_dir = "${abspath(path.module)}/cloud-init/rendered"
+  cloud_init_dir = "${abspath(path.root)}/../../cloud-init/rendered"
   
   # Flatten external access VMs (SSH Gateway + VPN Server)
   external_access_vms = merge([
@@ -70,8 +90,8 @@ resource "local_file" "cloud_init_user_data" {
   filename = "${local.cloud_init_dir}/${each.key}/user-data"
   content = templatefile(
     each.value.service_type == "vpn-server" ? 
-      "${path.module}/cloud-init/templates/vpn-server-data.tmpl" : 
-      "${path.module}/cloud-init/templates/user-data.tmpl",
+      "${path.root}/../../cloud-init/templates/vpn-server-data.tmpl" : 
+      "${path.root}/../../cloud-init/templates/user-data.tmpl",
     merge(
       {
         hostname            = each.key
@@ -102,7 +122,7 @@ resource "local_file" "cloud_init_meta_data" {
   for_each = local.all_vms
 
   filename = "${local.cloud_init_dir}/${each.key}/meta-data"
-  content = templatefile("${path.module}/cloud-init/templates/meta-data.tmpl", {
+  content = templatefile("${path.root}/../../cloud-init/templates/meta-data.tmpl", {
     hostname    = each.key
     instance_id = each.key
   })
@@ -116,21 +136,21 @@ resource "docker_image" "vm" {
   name = var.image_name
 
   build {
-    context    = "${path.module}/docker"
+    context    = "${path.root}/../../docker"
     dockerfile = var.dockerfile_base_name
   }
 }
 
 # Shared volume for SSH keys
 resource "docker_volume" "ansible_ssh_keys" {
-  name = "ansible_ssh_keys"
+  name = "${var.environment}-ansible-ssh-keys"
 }
 
 # Docker networks - one per user (isolated)
 resource "docker_network" "user_networks" {
   for_each = var.users
   
-  name = "${each.key}_network"
+  name = "${var.environment}-${each.key}-network"
 
   ipam_config {
     subnet  = each.value.subnet_cidr
@@ -142,7 +162,7 @@ resource "docker_network" "user_networks" {
 resource "docker_container" "vms" {
   for_each = local.all_vms
 
-  name     = each.key
+  name     = "${var.environment}-${each.key}"
   hostname = each.key
   image    = docker_image.vm.image_id
 
