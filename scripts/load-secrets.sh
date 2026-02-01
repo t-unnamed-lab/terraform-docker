@@ -180,7 +180,7 @@ load_secrets_to_terraform() {
     
     # Criar terraform.tfvars baseado no exemplo
     log_info "Criando terraform.tfvars..."
-    cp "$PROJECT_DIR/terraform.tfvars.example" "$TFVARS_FILE"
+    cp "$ENV_DIR/terraform.tfvars.example" "$TFVARS_FILE"
     
     # Adicionar secrets ao final do arquivo
     cat >> "$TFVARS_FILE" << EOF
