@@ -6,3 +6,19 @@ crash.log
 crash.*.log
 cloud-init/rendered/
 .vscode/
+
+# Terraform secrets and variables
+terraform.tfvars
+*.tfvars
+!terraform.tfvars.example
+
+# Ansible secrets
+secrets.yml
+secrets.yaml
+vault_pass.txt
+.vault_pass
+
+# Environment files
+.env
+.env.local
+*.env

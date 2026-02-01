@@ -12,23 +12,51 @@ variable "image_name" {
   default     = "vm-sim:latest"
 }
 
-# Subnet para a rede dos containers (bridge)
-variable "network_subnet" {
-  description = "Subnet para a rede dos containers (bridge)"
-  type        = string
-  default     = "198.18.100.0/24"
-}
-
-# Mapa usuario -> configuracao do container
+# Configurações de usuários com suas redes isoladas
 variable "users" {
-  description = "Mapa usuario -> configuracao do container"
+  description = "Configuração de usuários com suas VMs e redes isoladas"
   type = map(object({
-    ssh_port = number
-    ipv4     = string
+    subnet_cidr = string
+    gateway     = string
+    
+    # Pontos de acesso externo (únicos com acesso ao mundo)
+    external_access = object({
+      ssh_gateway = object({
+        ssh_port = number
+        cpus     = optional(number, 1)
+        memory   = optional(string, "1g")
+      })
+      vpn_server = object({
+        ssh_port   = number
+        vpn_port   = optional(number, 51820)
+        cpus       = optional(number, 1)
+        memory     = optional(string, "1g")
+      })
+    })
+    
+    # VMs internas (sem acesso externo direto)
+    internal_vms = map(object({
+      ssh_port = number
+      cpus     = optional(number, 1)
+      memory   = optional(string, "1g")
+    }))
   }))
   default = {
-    alice = { ssh_port = 2221, ipv4 = "198.18.100.81" }
-    bob   = { ssh_port = 2222, ipv4 = "198.18.100.82" }
+    rafael = {
+      subnet_cidr = "192.168.10.0/24"
+      gateway     = "192.168.10.1"
+      
+      external_access = {
+        ssh_gateway = { ssh_port = 2221, cpus = 1, memory = "1g" }
+        vpn_server  = { ssh_port = 2222, vpn_port = 51820, cpus = 1, memory = "1g" }
+      }
+      
+      internal_vms = {
+        control = { ssh_port = 2223, cpus = 2, memory = "2g" }
+        vm1     = { ssh_port = 2224, cpus = 1, memory = "1g" }
+        vm2     = { ssh_port = 2225, cpus = 1, memory = "1g" }
+      }
+    }
   }
 }
 

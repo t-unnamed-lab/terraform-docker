@@ -1,0 +1,123 @@
+#cloud-config
+hostname: ${hostname}
+fqdn: ${hostname}.${domain}
+manage_etc_hosts: true
+timezone: ${timezone}
+
+network:
+  version: 2
+  ethernets:
+    ${interface}:
+      dhcp4: false
+      addresses:
+        - ${ip_address}/${prefix}
+      gateway4: ${gateway}
+      nameservers:
+        addresses:
+%{ for dns in dns_servers ~}
+          - ${dns}
+%{ endfor ~}
+
+users:
+  - name: ansible
+    groups: sudo
+    shell: /bin/bash
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    lock_passwd: false
+    ssh_authorized_keys:
+%{ for key in ssh_authorized_keys ~}
+      - ${key}
+%{ endfor ~}
+
+ssh_pwauth: true
+chpasswd:
+  list: |
+    ansible:ansible
+  expire: false
+
+packages:
+  - wireguard
+  - wireguard-tools
+  - iptables-persistent
+
+write_files:
+  - path: /etc/wireguard/wg0.conf
+    permissions: '0600'
+    content: |
+      [Interface]
+      PrivateKey = ${vpn_private_key}
+      Address = 10.0.0.1/24
+      ListenPort = ${vpn_port}
+      PostUp = iptables -A FORWARD -i wg0 -j ACCEPT; iptables -A FORWARD -o wg0 -j ACCEPT; iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE
+      PostDown = iptables -D FORWARD -i wg0 -j ACCEPT; iptables -D FORWARD -o wg0 -j ACCEPT; iptables -t nat -D POSTROUTING -o eth0 -j MASQUERADE
+      
+      # Client configurations will be added here
+      
+  - path: /opt/wireguard-manager.sh
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      # Script para gerenciar clientes WireGuard
+      
+      generate_keys() {
+          private_key=$(wg genkey)
+          public_key=$(echo $private_key | wg pubkey)
+          echo "Private: $private_key"
+          echo "Public: $public_key"
+          
+          # Update wg0.conf with generated keys
+          sed -i "s/PLACEHOLDER_PRIVATE_KEY/$private_key/g" /etc/wireguard/wg0.conf
+          echo "Chaves atualizadas em /etc/wireguard/wg0.conf"
+      }
+      
+      add_client() {
+          client_name=$1
+          if [ -z "$client_name" ]; then
+              echo "Usage: $0 add_client <client_name>"
+              exit 1
+          fi
+          
+          # Generate client keys
+          client_private=$(wg genkey)
+          client_public=$(echo $client_private | wg pubkey)
+          
+          # Get next available IP
+          next_ip=$(($(wg show wg0 peers 2>/dev/null | wc -l) + 2))
+          
+          # Add to server config
+          echo "" >> /etc/wireguard/wg0.conf
+          echo "[Peer]" >> /etc/wireguard/wg0.conf
+          echo "PublicKey = $client_public" >> /etc/wireguard/wg0.conf
+          echo "AllowedIPs = 10.0.0.$next_ip/32" >> /etc/wireguard/wg0.conf
+          
+          # Create client config
+          server_public=$(grep "PLACEHOLDER_PUBLIC_KEY" /etc/wireguard/wg0.conf || echo "${vpn_public_key}")
+          
+          cat > /tmp/client_$next_ip.conf << EOF
+[Interface]
+PrivateKey = $client_private
+Address = 10.0.0.$next_ip/24
+DNS = 1.1.1.1
+
+[Peer]
+PublicKey = $server_public
+Endpoint = YOUR_SERVER_IP:${vpn_port}
+AllowedIPs = 192.168.0.0/16
+PersistentKeepalive = 25
+EOF
+          
+          echo "Client config saved to /tmp/client_$next_ip.conf"
+          echo "Remember to update YOUR_SERVER_IP in the client config"
+      }
+      
+      case "$1" in
+          generate_keys) generate_keys ;;
+          add_client) add_client "$2" ;;
+          *) echo "Usage: $0 {generate_keys|add_client <name>}" ;;
+      esac
+
+runcmd:
+  - systemctl enable wg-quick@wg0
+  - echo 'net.ipv4.ip_forward=1' >> /etc/sysctl.conf
+  - sysctl -p
+  - [ sh, -c, "echo VPN server configured > /etc/cloud/cloud-init.done" ]

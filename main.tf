@@ -2,41 +2,115 @@ provider "docker" {}
 
 locals {
   cloud_init_dir = "${abspath(path.module)}/cloud-init/rendered"
+  
+  # Flatten external access VMs (SSH Gateway + VPN Server)
+  external_access_vms = merge([
+    for user_name, user_config in var.users : {
+      # SSH Gateway
+      "${user_name}-ssh-gateway" = {
+        user_name    = user_name
+        vm_name      = "ssh-gateway"
+        vm_type      = "external"
+        service_type = "ssh-gateway"
+        ssh_port     = user_config.external_access.ssh_gateway.ssh_port
+        cpus         = user_config.external_access.ssh_gateway.cpus
+        memory       = user_config.external_access.ssh_gateway.memory
+        subnet_cidr  = user_config.subnet_cidr
+        gateway      = user_config.gateway
+        ip_address   = cidrhost(user_config.subnet_cidr, 5)  # SSH Gateway sempre no IP .5
+        has_external_access = true
+      },
+      # VPN Server
+      "${user_name}-vpn-server" = {
+        user_name    = user_name
+        vm_name      = "vpn-server"
+        vm_type      = "external"
+        service_type = "vpn-server"
+        ssh_port     = user_config.external_access.vpn_server.ssh_port
+        vpn_port     = user_config.external_access.vpn_server.vpn_port
+        cpus         = user_config.external_access.vpn_server.cpus
+        memory       = user_config.external_access.vpn_server.memory
+        subnet_cidr  = user_config.subnet_cidr
+        gateway      = user_config.gateway
+        ip_address   = cidrhost(user_config.subnet_cidr, 6)  # VPN Server sempre no IP .6
+        has_external_access = true
+      }
+    }
+  ]...)
+  
+  # Flatten internal VMs (sem acesso externo)
+  internal_vms = merge([
+    for user_name, user_config in var.users : {
+      for vm_name, vm_config in user_config.internal_vms :
+      "${user_name}-${vm_name}" => {
+        user_name    = user_name
+        vm_name      = vm_name
+        vm_type      = "internal"
+        service_type = vm_name == "control" ? "control" : "worker"
+        ssh_port     = vm_config.ssh_port
+        cpus         = vm_config.cpus
+        memory       = vm_config.memory
+        subnet_cidr  = user_config.subnet_cidr
+        gateway      = user_config.gateway
+        # IP assignment: control=.10, others start at .20
+        ip_address   = vm_name == "control" ? cidrhost(user_config.subnet_cidr, 10) : cidrhost(user_config.subnet_cidr, 20 + index([for k in keys(user_config.internal_vms) : k if k != "control"], vm_name))
+        has_external_access = false
+      }
+    }
+  ]...)
+  
+  # All VMs combined
+  all_vms = merge(local.external_access_vms, local.internal_vms)
 }
 
+# Cloud-init templates
 resource "local_file" "cloud_init_user_data" {
-  for_each = var.users
+  for_each = local.all_vms
 
   filename = "${local.cloud_init_dir}/${each.key}/user-data"
-  content = templatefile("${path.module}/cloud-init/templates/user-data.tmpl", {
-    hostname             = "vm-${each.key}"
-    domain               = var.cloud_init_domain
-    timezone             = var.cloud_init_timezone
-    ssh_authorized_keys  = var.cloud_init_ssh_authorized_keys
-    interface            = var.cloud_init_interface
-    ip_address           = each.value.ipv4
-    prefix               = var.cloud_init_prefix
-    gateway              = var.cloud_init_gateway
-    dns_servers          = var.cloud_init_dns_servers
-  })
+  content = templatefile(
+    each.value.service_type == "vpn-server" ? 
+      "${path.module}/cloud-init/templates/vpn-server-data.tmpl" : 
+      "${path.module}/cloud-init/templates/user-data.tmpl",
+    merge(
+      {
+        hostname            = each.key
+        domain              = var.cloud_init_domain
+        timezone            = var.cloud_init_timezone
+        ssh_authorized_keys = var.cloud_init_ssh_authorized_keys
+        interface           = var.cloud_init_interface
+        ip_address          = each.value.ip_address
+        prefix              = split("/", each.value.subnet_cidr)[1]
+        gateway             = each.value.gateway
+        dns_servers         = var.cloud_init_dns_servers
+      },
+      # Adicionar variáveis específicas para VPN se necessário
+      each.value.service_type == "vpn-server" ? {
+        vpn_port        = lookup(each.value, "vpn_port", 51820)
+        vpn_private_key = "PLACEHOLDER_PRIVATE_KEY"  # Será gerado depois
+        vpn_public_key  = "PLACEHOLDER_PUBLIC_KEY"   # Será gerado depois
+      } : {}
+    )
+  )
 
   directory_permission = "0755"
   file_permission      = "0644"
 }
 
 resource "local_file" "cloud_init_meta_data" {
-  for_each = var.users
+  for_each = local.all_vms
 
   filename = "${local.cloud_init_dir}/${each.key}/meta-data"
   content = templatefile("${path.module}/cloud-init/templates/meta-data.tmpl", {
-    hostname    = "vm-${each.key}"
-    instance_id = "vm-${each.key}"
+    hostname    = each.key
+    instance_id = each.key
   })
 
   directory_permission = "0755"
   file_permission      = "0644"
 }
 
+# Docker image for VMs
 resource "docker_image" "vm" {
   name = var.image_name
 
@@ -46,23 +120,29 @@ resource "docker_image" "vm" {
   }
 }
 
+# Shared volume for SSH keys
 resource "docker_volume" "ansible_ssh_keys" {
   name = "ansible_ssh_keys"
 }
 
-resource "docker_network" "lab" {
-  name = "lab_network"
+# Docker networks - one per user (isolated)
+resource "docker_network" "user_networks" {
+  for_each = var.users
+  
+  name = "${each.key}_network"
 
   ipam_config {
-    subnet = var.network_subnet
+    subnet  = each.value.subnet_cidr
+    gateway = each.value.gateway
   }
 }
 
-resource "docker_container" "vm" {
-  for_each = var.users
+# Docker containers for all VMs
+resource "docker_container" "vms" {
+  for_each = local.all_vms
 
-  name     = "vm-${each.key}"
-  hostname = "vm-${each.key}"
+  name     = each.key
+  hostname = each.key
   image    = docker_image.vm.image_id
 
   privileged    = true
@@ -71,9 +151,24 @@ resource "docker_container" "vm" {
   tty           = true
   stdin_open    = true
 
+  # Resource limits (simplified memory conversion)
+  cpu_set = each.value.cpus > 1 ? "0-${each.value.cpus - 1}" : "0"
+  memory  = each.value.memory == "1g" ? 1024 : (each.value.memory == "2g" ? 2048 : 1024)
+
+  # SSH Port sempre exposto
   ports {
     internal = 22
     external = each.value.ssh_port
+  }
+
+  # VPN Port apenas para servidores VPN
+  dynamic "ports" {
+    for_each = each.value.service_type == "vpn-server" ? [1] : []
+    content {
+      internal = lookup(each.value, "vpn_port", 51820)
+      external = lookup(each.value, "vpn_port", 51820)
+      protocol = "udp"
+    }
   }
 
   tmpfs = {
@@ -102,9 +197,10 @@ resource "docker_container" "vm" {
     read_only = false
   }
 
+  # Connect to user's isolated network
   networks_advanced {
-    name         = docker_network.lab.name
-    ipv4_address = each.value.ipv4
+    name         = docker_network.user_networks[each.value.user_name].name
+    ipv4_address = each.value.ip_address
   }
 
   depends_on = [
