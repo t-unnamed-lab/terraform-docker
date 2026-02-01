@@ -37,10 +37,10 @@ Simular VMs com containers Docker (systemd + cloud-init), provisionadas por Terr
 - `docker exec -it dev-rafael-control ls -l /tmp/hello-from-ansible`
 
 ## 6. Documentacao
-1. `docs/PROCESS.md`
-2. `docs/SECRETS.md`
-3. `docs/LAYERED_ARCHITECTURE.md`
-4. `docs/USER_EXAMPLE.md`
+1. `docs/01-processo.md`
+2. `docs/02-secrets.md`
+3. `docs/03-arquitetura-camadas.md`
+4. `docs/04-exemplo-usuario.md`
 
 ## 7. Autor
 Rafael Friederick

@@ -162,4 +162,4 @@ cp secrets/backups/secrets.yml.backup.MAIS_RECENTE secrets/environments/dev/secr
 ---
 
 **📚 Documentação Principal**: [../README.md](../README.md)  
-**🔒 Guia de Segurança**: [../SECRETS.md](../SECRETS.md)
+**🔒 Guia de Segurança**: [../docs/02-secrets.md](../docs/02-secrets.md)
