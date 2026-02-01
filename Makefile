@@ -22,6 +22,7 @@
 ENVIRONMENT ?= dev
 ENV_DIR := environments/$(ENVIRONMENT)
 SECRETS_SCRIPT := scripts/load-secrets.sh
+HIERARCHICAL_SECRETS_SCRIPT := scripts/load-secrets-hierarchical.sh
 MANAGE_SCRIPT := manage.sh
 
 # Configuração Ansible Vault para uso automático
@@ -52,6 +53,9 @@ help: ## 📋 Mostrar ajuda com todos os comandos disponíveis
 	@echo "$(GREEN)🚀 Infraestrutura:$(NC)"
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?##.*🚀/ {printf "  $(YELLOW)%-20s$(NC) %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 	@echo ""
+	@echo "$(GREEN)� Camadas (SHARED/USER):$(NC)"
+	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?##.*[📊🏗️💥🔄📋🔙🔗]/ {printf "  $(YELLOW)%-20s$(NC) %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@echo ""
 	@echo "$(GREEN)🐳 Docker Management:$(NC)"
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?##.*🐳/ {printf "  $(YELLOW)%-20s$(NC) %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 	@echo ""
@@ -63,7 +67,10 @@ help: ## 📋 Mostrar ajuda com todos os comandos disponíveis
 	@echo "  make secrets-create           # Criar arquivo de secrets"
 	@echo "  make plan                     # Verificar mudanças"
 	@echo "  make apply                    # Aplicar infraestrutura"
-	@echo "  make ssh USER=rafael VM=control   # SSH na VM"
+	@echo "  make layer-migrate            # Migrar para camadas"
+	@echo "  make layer-deploy-shared      # Deploy camada compartilhada"
+	@echo "  make layer-deploy-user USER=rafael  # Deploy camada usuário"
+	@echo "  make ssh USER=rafael VM=control     # SSH na VM"
 	@echo ""
 
 setup: check-deps secrets-create secrets-load ## 📋 Configuração inicial completa (dependências + secrets + terraform)
@@ -111,6 +118,27 @@ secrets-genkeys: ## 🔒 Gerar chaves WireGuard
 secrets-backup: ## 🔒 Criar backup dos secrets
 	@echo "$(BLUE)💾 Criando backup dos secrets...$(NC)"
 	@mkdir -p secrets/backups
+
+# =============================================================================
+# HIERARCHICAL SECRETS MANAGEMENT (ALL + USER)
+# =============================================================================
+
+secrets-hierarchical-create: ## 🔒 Criar arquivos hierárquicos (all + user)
+	@echo "$(BLUE)🏗️  Criando estrutura hierárquica de secrets...$(NC)"
+	@chmod +x $(HIERARCHICAL_SECRETS_SCRIPT)
+	@$(HIERARCHICAL_SECRETS_SCRIPT) create
+
+secrets-edit-all: ## 🔒 Editar configurações globais (all)
+	@echo "$(BLUE)🌍 Editando configurações globais (all)...$(NC)"
+	@$(HIERARCHICAL_SECRETS_SCRIPT) edit all
+
+secrets-edit-user: ## 🔒 Editar configurações por usuário
+	@echo "$(BLUE)👤 Editando configurações por usuário...$(NC)"
+	@$(HIERARCHICAL_SECRETS_SCRIPT) edit user
+
+secrets-load-hierarchical: ## 🔒 Carregar secrets hierárquicos para terraform.tfvars
+	@echo "$(BLUE)📥 Carregando secrets hierárquicos...$(NC)"
+	@$(HIERARCHICAL_SECRETS_SCRIPT) load
 	@cp secrets/environments/$(ENVIRONMENT)/secrets.yml secrets/backups/secrets.yml.backup.$$(date +%Y%m%d_%H%M%S) 2>/dev/null || true
 	@echo "$(GREEN)✅ Backup criado!$(NC)"
 
@@ -181,6 +209,71 @@ docker-clean: docker-stop-all docker-remove-all ## 🐳 Limpeza completa (parar 
 	@docker network prune -f
 	@docker volume prune -f
 	@echo "$(GREEN)✅ Limpeza completa realizada!$(NC)"
+
+# =============================================================================
+# LAYERED INFRASTRUCTURE MANAGEMENT
+# =============================================================================
+
+layer-status: ## 📊 Status das camadas Terraform (não Docker Stacks)
+	@echo "$(BLUE)📊 Status das camadas de infraestrutura:$(NC)"
+	@cd $(ENV_DIR) && terraform output layers_enabled >/dev/null 2>&1 && \
+		echo "Layers enabled: $$(terraform output -raw layers_enabled 2>/dev/null || echo 'false')" && \
+		if [ "$$(terraform output -raw layers_enabled 2>/dev/null || echo 'false')" = "true" ]; then \
+			echo "$(GREEN)✅ Camadas ativadas via Terraform$(NC)"; \
+			terraform output shared_layer 2>/dev/null | head -20; \
+		else \
+			echo "$(YELLOW)⚠️  Camadas não ativadas. Use 'make enable-layers' para ativar$(NC)"; \
+		fi
+
+enable-layers: ## 🔄 Ativar arquitetura em camadas via Terraform
+	@echo "$(BLUE)🔄 Ativando arquitetura em camadas...$(NC)"
+	@echo "$(YELLOW)Esta operação irá:$(NC)"
+	@echo "  1. Ativar enable_layers = true"
+	@echo "  2. Aplicar infraestrutura em camadas via Terraform"
+	@echo "  3. Manter infraestrutura tradicional coexistindo"
+	@echo ""
+	@read -p "Continuar? [y/N]: " -n 1 -r; echo; \
+	if [[ $$REPLY =~ ^[Yy]$$ ]]; then \
+		cd $(ENV_DIR) && \
+		grep -q "enable_layers = true" terraform.tfvars || echo 'enable_layers = true' >> terraform.tfvars && \
+		terraform plan && \
+		terraform apply -auto-approve; \
+	else \
+		echo "$(YELLOW)Operação cancelada.$(NC)"; \
+	fi
+
+disable-layers: ## ❌ Desativar arquitetura em camadas
+	@echo "$(RED)❌ Desativando arquitetura em camadas...$(NC)"
+	@echo "$(YELLOW)⚠️  Esta operação irá remover todas as VMs das camadas!$(NC)"
+	@read -p "Confirmar? [y/N]: " -n 1 -r; echo; \
+	if [[ $$REPLY =~ ^[Yy]$$ ]]; then \
+		cd $(ENV_DIR) && \
+		sed -i '' '/enable_layers = true/d' terraform.tfvars && \
+		terraform plan && \
+		terraform apply -auto-approve; \
+	else \
+		echo "$(YELLOW)Operação cancelada.$(NC)"; \
+	fi
+
+layer-ssh: ## 🔗 SSH em uma VM das camadas (uso: make layer-ssh LAYER=shared SEGMENT=infra VM=vm1)
+ifndef LAYER
+	@echo "$(RED)❌ Especifique a camada: make layer-ssh LAYER=shared SEGMENT=infra VM=vm1$(NC)"
+	@exit 1
+endif
+ifndef SEGMENT  
+	@echo "$(RED)❌ Especifique o segmento: make layer-ssh LAYER=shared SEGMENT=infra VM=vm1$(NC)"
+	@exit 1
+endif
+ifndef VM
+	@echo "$(RED)❌ Especifique a VM: make layer-ssh LAYER=shared SEGMENT=infra VM=vm1$(NC)"
+	@exit 1
+endif
+	@echo "$(BLUE)🔗 Conectando via SSH: $(LAYER)-$(SEGMENT)-$(VM)$(NC)"
+	@if [ "$(LAYER)" = "shared" ]; then \
+		docker exec -it dev-shared-$(SEGMENT)-$(VM) /bin/bash; \
+	else \
+		docker exec -it dev-$(LAYER)-$(SEGMENT)-$(VM) /bin/bash; \
+	fi
 
 # =============================================================================
 # SSH E ACESSO ÀS VMs
@@ -356,9 +449,83 @@ info: show-env ## ℹ️ Mostrar informações do projeto
 	@echo "cloud-init/           - ✅ Templates de configuração"
 	@echo ""
 
+# Aliases práticos
+plan: tf-plan ## 🚀 Alias para tf-plan
+apply: tf-apply ## 🚀 Alias para tf-apply  
+destroy: tf-destroy ## 🚀 Alias para tf-destroy
+secrets: secrets-edit ## 🔒 Alias para secrets-edit
+
 version: ## ℹ️ Mostrar versões das ferramentas
 	@echo "$(BLUE)🔧 Versões das Ferramentas:$(NC)"
 	@echo "Terraform: $$(terraform version -json | jq -r '.terraform_version')"
 	@echo "Docker:    $$(docker --version | cut -d ' ' -f3 | tr -d ',')"
 	@echo "Ansible:   $$(ansible --version | head -n1 | cut -d ' ' -f3)"
 	@echo "Make:      $$(make --version | head -n1 | cut -d ' ' -f3)"
+
+# =============================================================================
+# SECURITY CHECKS
+# =============================================================================
+
+security-check: ## 🔒 Verificar se há dados sensíveis expostos
+	@echo "$(BLUE)🔍 Verificando segurança...$(NC)"
+	@echo "$(YELLOW)🔍 Procurando por dados sensíveis expostos...$(NC)"
+	@if grep -r "password\|key\|secret\|token" environments/ --exclude="*.example" --exclude-dir=".terraform" 2>/dev/null; then \
+		echo "$(RED)⚠️  DADOS SENSÍVEIS ENCONTRADOS!$(NC)"; \
+		echo "$(YELLOW)Execute: make secrets-cleanup$(NC)"; \
+	else \
+		echo "$(GREEN)✅ Nenhum dado sensível encontrado!$(NC)"; \
+	fi
+
+secrets-cleanup: ## 🔒 Remover dados sensíveis expostos e recriar com vault
+	@echo "$(YELLOW)🧹 Limpando dados sensíveis expostos...$(NC)"
+	@echo "$(BLUE)1. Removendo terraform.tfvars com dados expostos...$(NC)"
+	@rm -f $(ENV_DIR)/terraform.tfvars
+	@echo "$(BLUE)2. Recreando terraform.tfvars limpo...$(NC)"
+	@cp $(ENV_DIR)/terraform.tfvars.example $(ENV_DIR)/terraform.tfvars
+	@echo "$(GREEN)✅ Limpeza concluída!$(NC)"
+	@echo "$(YELLOW)📋 Próximos passos:$(NC)"
+	@echo "  1. make secrets-create   # Criar secrets criptografados"
+	@echo "  2. make secrets-load     # Carregar secrets no Terraform"
+	@echo "  3. git status            # Verificar que só arquivos seguros estão staged"
+
+audit-security: ## 🔒 Auditoria completa de segurança
+	@echo "$(BLUE)🔐 Auditoria de Segurança$(NC)"
+	@echo "=================================="
+	@echo ""
+	@echo "$(BLUE)1. Verificando .gitignore...$(NC)"
+	@if grep -q "terraform.tfvars" .gitignore && grep -q "secrets/" .gitignore; then \
+		echo "$(GREEN)✅ .gitignore configurado corretamente$(NC)"; \
+	else \
+		echo "$(RED)❌ .gitignore precisa de ajustes$(NC)"; \
+	fi
+	@echo ""
+	@echo "$(BLUE)2. Verificando arquivos de secrets...$(NC)"
+	@if [ -f "$(VAULT_PASS_FILE)" ]; then \
+		echo "$(GREEN)✅ Arquivo de senha do vault encontrado$(NC)"; \
+	else \
+		echo "$(RED)❌ Arquivo de senha do vault não encontrado$(NC)"; \
+	fi
+	@if [ -f "secrets/environments/$(ENVIRONMENT)/secrets.yml" ]; then \
+		echo "$(GREEN)✅ Arquivo de secrets criptografado encontrado$(NC)"; \
+		if ansible-vault view secrets/environments/$(ENVIRONMENT)/secrets.yml --vault-password-file=$(VAULT_PASS_FILE) >/dev/null 2>&1; then \
+			echo "$(GREEN)✅ Secrets podem ser decriptados$(NC)"; \
+		else \
+			echo "$(RED)❌ Erro ao decriptar secrets$(NC)"; \
+		fi \
+	else \
+		echo "$(YELLOW)⚠️  Arquivo de secrets não encontrado$(NC)"; \
+		echo "    Execute: make secrets-create"; \
+	fi
+	@echo ""
+	@echo "$(BLUE)3. Verificando terraform.tfvars...$(NC)"
+	@if [ -f "$(ENV_DIR)/terraform.tfvars" ]; then \
+		if grep -q "CONFIGURE_VIA_ANSIBLE_VAULT\|make secrets-load" $(ENV_DIR)/terraform.tfvars; then \
+			echo "$(GREEN)✅ terraform.tfvars está seguro (placeholders)$(NC)"; \
+		else \
+			echo "$(RED)❌ terraform.tfvars pode conter dados sensíveis$(NC)"; \
+			echo "    Execute: make secrets-cleanup"; \
+		fi \
+	else \
+		echo "$(YELLOW)⚠️  terraform.tfvars não encontrado$(NC)"; \
+		echo "    Execute: make secrets-load"; \
+	fi
