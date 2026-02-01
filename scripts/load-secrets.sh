@@ -20,7 +20,8 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 SECRETS_FILE="$PROJECT_DIR/secrets.yml"
-TFVARS_FILE="$PROJECT_DIR/terraform.tfvars"
+ENV_DIR="${PROJECT_DIR}/environments/${ENVIRONMENT:-dev}"
+TFVARS_FILE="$ENV_DIR/terraform.tfvars"
 VAULT_PASS_FILE="$PROJECT_DIR/.vault_pass"
 
 # Cores para output
@@ -149,8 +150,8 @@ load_secrets_to_terraform() {
     fi
     
     # Verificar se terraform.tfvars.example existe como base
-    if [[ ! -f "$PROJECT_DIR/terraform.tfvars.example" ]]; then
-        log_error "terraform.tfvars.example não encontrado!"
+    if [[ ! -f "$ENV_DIR/terraform.tfvars.example" ]]; then
+        log_error "terraform.tfvars.example não encontrado em $ENV_DIR!"
         exit 1
     fi
     
