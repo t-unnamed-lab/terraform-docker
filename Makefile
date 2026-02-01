@@ -128,12 +128,12 @@ tf-plan: secrets-load tf-init ## 🚀 Planejar mudanças na infraestrutura
 
 tf-apply: secrets-load tf-init ## 🚀 Aplicar infraestrutura
 	@echo "$(BLUE)🚀 Aplicando infraestrutura...$(NC)"
-	@cd $(ENV_DIR) && terraform apply
+	@cd $(ENV_DIR) && terraform apply -auto-approve
 
 tf-destroy: ## 🚀 Destruir toda a infraestrutura
 	@echo "$(RED)💥 Destruindo infraestrutura...$(NC)"
 	@echo "$(YELLOW)⚠️  Esta operação é irreversível!$(NC)"
-	@cd $(ENV_DIR) && terraform destroy
+	@cd $(ENV_DIR) && terraform destroy -auto-approve
 
 tf-output: ## 🚀 Mostrar outputs do Terraform
 	@echo "$(BLUE)📊 Outputs da infraestrutura:$(NC)"
