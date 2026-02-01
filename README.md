@@ -146,7 +146,22 @@ make info                        # Informações do projeto
 
 ## 🔧 Configuração
 
-### **Secrets (secrets.yml)**
+### **Secrets (secrets/environments/ENVIRONMENT/secrets.yml)**
+
+Os secrets são organizados por ambiente para melhor separação. Use os comandos do Makefile para gerenciá-los:
+
+```bash
+# Criar secrets para desenvolvimento
+make secrets-create
+
+# Editar secrets existentes
+make secrets-edit
+
+# Carregar secrets para terraform.tfvars
+make secrets-load
+```
+
+**Estrutura do arquivo de secrets:**
 
 ```yaml
 ---
@@ -155,14 +170,11 @@ ssh_authorized_keys:
 
 default_ansible_password: "sua_senha_super_segura_2024!"
 
-wireguard_keys:
-  rafael:
-    private_key: "" # Gerado automaticamente
-    public_key: "" # Gerado automaticamente
-
 user_passwords:
-  rafael: "senha_específica_rafael"
+  rafael: "senha_específica_do_ambiente"
 ```
+
+📚 **Para mais detalhes**: [secrets/README.md](secrets/README.md)
 
 ### **Usuários (terraform.tfvars)**
 
@@ -220,17 +232,19 @@ make apply
 
 ### ✅ **Protegido**
 
-- ✅ `secrets.yml` - Criptografado com ansible-vault
+- ✅ `secrets/environments/*/secrets.yml` - Criptografado com ansible-vault
 - ✅ `terraform.tfvars` - No .gitignore
 - ✅ Variáveis marcadas como `sensitive = true`
 - ✅ Backups automáticos com timestamp
+- ✅ Separação por ambiente (dev/staging/prod)
 
 ### ❌ **Nunca Commitar**
 
-- ❌ `secrets.yml`
-- ❌ `terraform.tfvars`
-- ❌ `.vault_pass`
-- ❌ `*.env`
+- ❌ `secrets/environments/*/secrets.yml` - Secrets criptografados
+- ❌ `secrets/.vault_pass` - Senha do vault
+- ❌ `environments/*/terraform.tfvars` - Variáveis do Terraform
+- ❌ `secrets/backups/` - Backups automáticos
+- ❌ `*.env` - Arquivos de ambiente
 
 ### 🚨 **Emergência**
 
