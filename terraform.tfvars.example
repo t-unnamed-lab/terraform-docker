@@ -1,0 +1,17 @@
+users = {
+  alice = { ssh_port = 2221, ipv4 = "198.18.100.81" }
+  bob   = { ssh_port = 2222, ipv4 = "198.18.100.82" }
+}
+
+cloud_init_domain = "lab.local"
+cloud_init_timezone = "America/Sao_Paulo"
+
+cloud_init_interface = "eth0"
+cloud_init_prefix    = 24
+cloud_init_gateway   = "198.18.100.1"
+cloud_init_dns_servers = ["1.1.1.1", "8.8.8.8"]
+
+# Substitua pelas suas chaves publicas
+cloud_init_ssh_authorized_keys = [
+  "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXEMPLOEXEMPLOEXEMPLOEXEMPLOEXEMPLO user@host",
+]
