@@ -176,7 +176,49 @@ load_secrets_to_terraform() {
     
     # Extrair senha padrão do ansible
     local ansible_password
-    ansible_password=$(echo "$decrypted_content" | yq eval '.default_ansible_password' - 2>/dev/null || echo '"ansible"')\n    \n    # Criar terraform.tfvars baseado no exemplo\n    log_info "Criando terraform.tfvars..."\n    cp "$PROJECT_DIR/terraform.tfvars.example" "$TFVARS_FILE"\n    \n    # Adicionar secrets ao final do arquivo\n    cat >> "$TFVARS_FILE" << EOF\n\n# =============================================================================\n# SECRETS (carregados automaticamente do secrets.yml)\n# =============================================================================\n# ATENÇÃO: Este arquivo foi gerado automaticamente pelo script load-secrets.sh\n# NÃO edite as variáveis abaixo manualmente!\n\ncloud_init_ssh_authorized_keys = $ssh_keys\n\ndefault_ansible_password = $ansible_password\nEOF\n    \n    log_success "terraform.tfvars criado com secrets carregados!"\n    log_warning "LEMBRE-SE: terraform.tfvars está no .gitignore e NÃO deve ser commitado!"\n}\n\n# Rotacionar senha do vault\nrotate_vault_password() {\n    log_info "Rotacionando senha do vault..."\n    \n    if [[ ! -f "$SECRETS_FILE" ]]; then\n        log_error "Arquivo secrets.yml não encontrado!"\n        exit 1\n    fi\n    \n    ansible-vault rekey "$SECRETS_FILE"\n    log_success "Senha do vault rotacionada com sucesso!"\n}\n\n# Gerar chaves WireGuard\ngenerate_wireguard_keys() {\n    log_info "Gerando chaves WireGuard..."\n    \n    if ! command -v wg &> /dev/null; then\n        log_error "WireGuard (wg) não encontrado! Instale:"
+    ansible_password=$(echo "$decrypted_content" | yq eval '.default_ansible_password' - 2>/dev/null || echo '"ansible"')
+    
+    # Criar terraform.tfvars baseado no exemplo
+    log_info "Criando terraform.tfvars..."
+    cp "$PROJECT_DIR/terraform.tfvars.example" "$TFVARS_FILE"
+    
+    # Adicionar secrets ao final do arquivo
+    cat >> "$TFVARS_FILE" << EOF
+
+# =============================================================================
+# SECRETS (carregados automaticamente do secrets.yml)
+# =============================================================================
+# ATENÇÃO: Este arquivo foi gerado automaticamente pelo script load-secrets.sh
+# NÃO edite as variáveis abaixo manualmente!
+
+cloud_init_ssh_authorized_keys = $ssh_keys
+
+default_ansible_password = $ansible_password
+EOF
+    
+    log_success "terraform.tfvars criado com secrets carregados!"
+    log_warning "LEMBRE-SE: terraform.tfvars está no .gitignore e NÃO deve ser commitado!"
+}
+
+# Rotacionar senha do vault
+rotate_vault_password() {
+    log_info "Rotacionando senha do vault..."
+    
+    if [[ ! -f "$SECRETS_FILE" ]]; then
+        log_error "Arquivo secrets.yml não encontrado!"
+        exit 1
+    fi
+    
+    ansible-vault rekey "$SECRETS_FILE"
+    log_success "Senha do vault rotacionada com sucesso!"
+}
+
+# Gerar chaves WireGuard
+generate_wireguard_keys() {
+    log_info "Gerando chaves WireGuard..."
+    
+    if ! command -v wg &> /dev/null; then
+        log_error "WireGuard (wg) não encontrado! Instale:"
         echo "  brew install wireguard-tools"
         echo "  # ou"
         echo "  apt install wireguard-tools"
