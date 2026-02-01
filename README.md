@@ -12,6 +12,10 @@ terraform/
 │   └── prod/              #     Produção
 ├── modules/               # 📦 Módulos reutilizáveis
 │   └── vm-infrastructure/ #     Infraestrutura de VMs
+├── secrets/               # 🔐 Gestão de secrets organizados
+│   ├── templates/         #     Templates públicos
+│   ├── environments/      #     Secrets por ambiente
+│   └── backups/           #     Backups automáticos
 ├── scripts/               # 🔧 Scripts de automação
 ├── cloud-init/           # ☁️ Templates de configuração
 ├── ansible/              # 📋 Playbooks de configuração
