@@ -1,7 +1,7 @@
 provider "docker" {}
 
 locals {
-  cloud_init_dir = "${path.module}/cloud-init/rendered"
+  cloud_init_dir = "${abspath(path.module)}/cloud-init/rendered"
 }
 
 resource "local_file" "cloud_init_user_data" {
