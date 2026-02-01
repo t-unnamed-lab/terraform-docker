@@ -4,6 +4,9 @@
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
+ENVIRONMENT="${ENVIRONMENT:-dev}"
+ENV_DIR="${PROJECT_DIR}/environments/${ENVIRONMENT}"
 
 # Cores para output
 RED='\033[0;31m'
@@ -73,21 +76,18 @@ EOF
 
 terraform_init() {
     log "Inicializando Terraform..."
-    cd "$SCRIPT_DIR"
-    terraform init
+    terraform -chdir="$ENV_DIR" init
     success "Terraform inicializado"
 }
 
 terraform_plan() {
     log "Executando terraform plan..."
-    cd "$SCRIPT_DIR"
-    terraform plan
+    terraform -chdir="$ENV_DIR" plan
 }
 
 terraform_apply() {
     log "Aplicando mudanças..."
-    cd "$SCRIPT_DIR"
-    terraform apply -auto-approve
+    terraform -chdir="$ENV_DIR" apply -auto-approve
     success "Infraestrutura aplicada"
 }
 
@@ -95,8 +95,7 @@ terraform_destroy() {
     warn "ATENÇÃO: Isso irá destruir toda a infraestrutura!"
     read -p "Tem certeza? (yes/no): " confirm
     if [ "$confirm" = "yes" ]; then
-        cd "$SCRIPT_DIR"
-        terraform destroy
+        terraform -chdir="$ENV_DIR" destroy
         success "Infraestrutura destruída"
     else
         log "Operação cancelada"
@@ -105,8 +104,7 @@ terraform_destroy() {
 
 list_vms() {
     log "Listando VMs por tipo de acesso..."
-    cd "$SCRIPT_DIR"
-    terraform output -json ansible_inventory | jq -r '
+    terraform -chdir="$ENV_DIR" output -json ansible_inventory | jq -r '
         "=== PONTOS DE ACESSO EXTERNO ===",
         "VM_NAME | USER | TYPE | IP_ADDRESS | SSH_PORT | PURPOSE",
         "---------|------|------|-----------|----------|--------",
@@ -125,8 +123,7 @@ list_vms() {
 
 list_users() {
     log "Infraestrutura por usuário..."
-    cd "$SCRIPT_DIR"
-    terraform output -json user_infrastructure | jq -r '
+    terraform -chdir="$ENV_DIR" output -json user_infrastructure | jq -r '
         to_entries[] | 
         "╔══ Usuário: \(.key) (Rede: \(.value.network.subnet_cidr)) ══",
         "║",
@@ -143,8 +140,7 @@ list_users() {
 
 show_security() {
     log "Matriz de segurança..."
-    cd "$SCRIPT_DIR"
-    terraform output -json security_summary | jq -r '
+    terraform -chdir="$ENV_DIR" output -json security_summary | jq -r '
         "🔒 MODELO DE SEGURANÇA:",
         "  Nível: \(.isolation_level)",
         "  Pontos de acesso: \(.external_access_points)",
@@ -168,9 +164,8 @@ ssh_gateway() {
         exit 1
     fi
     
-    cd "$SCRIPT_DIR"
     local gateway_vm="${user}-ssh-gateway"
-    local ssh_port=$(terraform output -json user_infrastructure | jq -r ".\"$user\".external_access.ssh_gateway.ssh_port // empty")
+    local ssh_port=$(terraform -chdir="$ENV_DIR" output -json user_infrastructure | jq -r ".\"$user\".external_access.ssh_gateway.ssh_port // empty")
     
     if [ -z "$ssh_port" ]; then
         error "Gateway SSH para usuário '$user' não encontrado"
@@ -229,8 +224,7 @@ ssh_connect() {
         exit 1
     fi
     
-    cd "$SCRIPT_DIR"
-    local ssh_port=$(terraform output -json vm_details | jq -r ".\"$vm_name\".ssh_port // empty")
+    local ssh_port=$(terraform -chdir="$ENV_DIR" output -json vm_details | jq -r ".\"$vm_name\".ssh_port // empty")
     
     if [ -z "$ssh_port" ]; then
         error "VM '$vm_name' não encontrada"
