@@ -17,11 +17,46 @@ terraform/
 │   ├── environments/      #     Secrets por ambiente
 │   └── backups/           #     Backups automáticos
 ├── scripts/               # 🔧 Scripts de automação
+│   ├── manage-layers.sh   #     Gestão de camadas (SHARED/USER)
+│   └── migrate-to-layers.sh #   Migração para arquitetura em camadas
+├── layers/                # 📊 Docker Stacks organizados
+│   ├── shared-lab-compose.yml    # Stack compartilhada
+│   ├── user-template-compose.yml # Template de usuários
+│   └── users/             #     Stacks específicas de usuários
 ├── cloud-init/           # ☁️ Templates de configuração
 ├── ansible/              # 📋 Playbooks de configuração
 ├── docker/               # 🐳 Dockerfiles
 └── docs/                 # 📚 Documentação
+    ├── LAYERED_ARCHITECTURE.md  # Arquitetura em camadas
+    └── USER_EXAMPLE.md          # Exemplo de configuração de usuário
 ```
+
+## 🔄 Nova Arquitetura em Camadas
+
+### 📊 **Sistema de Camadas**
+
+- **SHARED Layer** (172.20.x.x): Recursos compartilhados entre todos os usuários
+- **USER Layer** (192.168.x.x): Recursos isolados por usuário
+- **Segmentos**: Separação entre `infra` e `application`
+- **Docker Stacks**: Organização por `shared-lab` e `user-<nome>`
+
+### 🚀 **Comandos Principais**
+
+```bash
+# Migrar para arquitetura em camadas
+make layer-migrate
+
+# Deploy da camada compartilhada
+make layer-deploy-shared
+
+# Deploy da camada de um usuário
+make layer-deploy-user USER=rafael
+
+# Status das camadas
+make layer-status
+```
+
+Consulte [docs/LAYERED_ARCHITECTURE.md](docs/LAYERED_ARCHITECTURE.md) para documentação completa.
 
 ## 🔒 Modelo de Segurança
 
@@ -63,45 +98,78 @@ terraform/
 
 ## 🚀 Início Rápido
 
-### **1. Configuração Inicial**
+### **Opção 1: Arquitetura Tradicional (VM por VM)**
 
 ```bash
-# Verificar dependências e configurar secrets
+# Configuração inicial
 make setup
 
-# OU fazer passo a passo:
-make check-deps         # Verificar dependências
-make secrets-create      # Criar arquivo de secrets
-make secrets-load        # Carregar para terraform.tfvars
-```
-
-### **2. Infraestrutura**
-
-```bash
-# Planejar mudanças
+# Planejar e aplicar
 make plan
-
-# Aplicar infraestrutura
 make apply
 
-# Verificar status
-make status
+# Acessar VMs
+make ssh USER=rafael VM=control
 ```
 
-### **3. Acesso às VMs**
+### **Opção 2: Nova Arquitetura em Camadas (Recomendado)**
 
 ```bash
-# SSH no gateway
-make ssh USER=rafael VM=ssh_gateway
+# 1. Configuração inicial (se ainda não feita)
+make setup
 
-# SSH na VM de controle
-make ssh USER=rafael VM=control
+# 2. Migrar para arquitetura em camadas
+make layer-migrate
 
-# SSH em worker VM
-make ssh USER=rafael VM=vm1
+# 3. Deploy da camada compartilhada
+make layer-deploy-shared
+
+# 4. Deploy da camada de usuário
+make layer-deploy-user USER=rafael
+
+# 5. Verificar status
+make layer-status
+```
+
+## 🔄 Migração para Camadas
+
+### **Status da Migração**
+
+```bash
+# Verificar se pode migrar
+make layer-migrate-status
+
+# Exemplo de saída:
+# Docker Swarm Status: inactive
+# Current Infrastructure: Traditional VMs running
+# Layer Architecture: Not deployed
+# Migration Status: Ready to migrate
+```
+
+### **Processo de Migração**
+
+```bash
+# Fazer backup e migrar
+make layer-migrate
+
+# Verificar resultado
+make layer-status
+
+# Se precisar reverter
+make layer-rollback
 ```
 
 ## 📋 Comandos Principais
+
+### 📊 **Gestão de Camadas**
+
+```bash
+make layer-status           # Status de todas as camadas
+make layer-deploy-shared    # Deploy camada compartilhada
+make layer-deploy-user USER=rafael  # Deploy camada usuário
+make layer-destroy-user USER=rafael # Destruir camada usuário
+make layer-ssh LAYER=shared SEGMENT=infra VM=vm1  # SSH em VM
+```
 
 ### 🔒 **Secrets Management**
 

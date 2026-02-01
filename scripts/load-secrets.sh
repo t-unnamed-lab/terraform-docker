@@ -63,6 +63,56 @@ check_yq() {
     fi
 }
 
+# Carregar secrets do vault para terraform.tfvars
+load_secrets() {
+    log_info "Carregando secrets do ansible-vault para terraform.tfvars..."
+    
+    if [[ ! -f "$SECRETS_FILE" ]]; then
+        log_error "Arquivo secrets.yml não encontrado!"
+        log_info "Crie um novo com: make secrets-create"
+        exit 1
+    fi
+    
+    # Backup do tfvars atual
+    if [[ -f "$TFVARS_FILE" ]]; then
+        cp "$TFVARS_FILE" "${TFVARS_FILE}.backup.$(date +%Y%m%d_%H%M%S)"
+    fi
+    
+    # Descriptografar e extrair variáveis
+    local decrypted=$(ansible-vault decrypt "$SECRETS_FILE" --vault-password-file="$VAULT_PASS_FILE" --output=-)
+    
+    # Extrair variáveis sensíveis
+    local ssh_keys=$(echo "$decrypted" | yq '.ssh_authorized_keys')
+    local ansible_password=$(echo "$decrypted" | yq '.default_ansible_password')
+    local wg_private_key=$(echo "$decrypted" | yq '.wireguard_private_key // "secret_key_placeholder"')
+    local wg_public_key=$(echo "$decrypted" | yq '.wireguard_public_key // "public_key_placeholder"')
+    local wg_keys=$(echo "$decrypted" | yq '.wireguard_keys // {}')
+    local user_passwords=$(echo "$decrypted" | yq '.user_passwords // {}')
+    
+    # Adicionar seção de secrets ao tfvars
+    cat >> "$TFVARS_FILE" << EOF
+
+# SECRETS (carregados automaticamente do secrets.yml)
+# As seguintes variáveis são carregadas do arquivo secrets.yml criptografado
+# ATENÇÃO: Este arquivo foi gerado automaticamente pelo script load-secrets.sh
+# Não edite esta seção manualmente!
+
+cloud_init_ssh_authorized_keys = $ssh_keys
+
+default_ansible_password = "$ansible_password"
+
+wireguard_private_key = "$wg_private_key"
+
+wireguard_public_key = "$wg_public_key"
+
+wireguard_keys = $wg_keys
+
+user_passwords = $user_passwords
+EOF
+    
+    log_success "Secrets carregados com sucesso!"
+}
+
 # Criar novo arquivo de secrets
 create_secrets() {
     log_info "Criando novo arquivo de secrets..."
@@ -178,9 +228,32 @@ load_secrets_to_terraform() {
     local ansible_password
     ansible_password=$(echo "$decrypted_content" | yq eval '.default_ansible_password' - 2>/dev/null || echo '"ansible"')
     
+    # Extrair chaves WireGuard globais
+    local wg_private_key
+    wg_private_key=$(echo "$decrypted_content" | yq eval '.wireguard_private_key // "secret_key_placeholder"' - 2>/dev/null)
+    
+    local wg_public_key  
+    wg_public_key=$(echo "$decrypted_content" | yq eval '.wireguard_public_key // "public_key_placeholder"' - 2>/dev/null)
+    
+    # Extrair chaves WireGuard por usuário
+    local wg_keys
+    wg_keys=$(echo "$decrypted_content" | yq eval '.wireguard_keys // {}' -o=json - 2>/dev/null || echo '{}')
+    
+    # Extrair senhas por usuário  
+    local user_passwords
+    user_passwords=$(echo "$decrypted_content" | yq eval '.user_passwords // {}' -o=json - 2>/dev/null || echo '{}')
+    
     # Garantir que a senha tem aspas
     if [[ ! "$ansible_password" =~ ^\".*\"$ ]]; then
         ansible_password="\"$ansible_password\""
+    fi
+    
+    if [[ ! "$wg_private_key" =~ ^\".*\"$ ]]; then
+        wg_private_key="\"$wg_private_key\""
+    fi
+    
+    if [[ ! "$wg_public_key" =~ ^\".*\"$ ]]; then
+        wg_public_key="\"$wg_public_key\""
     fi
     
     # Criar terraform.tfvars baseado no exemplo
@@ -199,6 +272,14 @@ load_secrets_to_terraform() {
 cloud_init_ssh_authorized_keys = $ssh_keys
 
 default_ansible_password = $ansible_password
+
+wireguard_private_key = $wg_private_key
+
+wireguard_public_key = $wg_public_key
+
+wireguard_keys = $wg_keys
+
+user_passwords = $user_passwords
 
 EOF
     

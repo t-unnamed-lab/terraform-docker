@@ -1,211 +1,163 @@
 # =============================================================================
-# VM INFRASTRUCTURE MODULE - OUTPUTS
+# OUTPUTS - LAYERED INFRASTRUCTURE WITH DYNAMIC SEGMENTS
 # =============================================================================
 
-output "user_infrastructure" {
-  description = "Complete infrastructure details per user"
+output "layers_enabled" {
+  description = "Status das camadas"
+  value       = var.enable_layers
+}
+
+output "shared_layer" {
+  description = "Detalhes da camada compartilhada"
+  value = var.enable_layers ? {
+    group_prefix = var.shared_layer.group_prefix
+    segments = {
+      for segment_name, segment_config in var.shared_layer.segments : segment_name => {
+        network = {
+          name        = "${var.shared_layer.group_prefix}_${segment_name}"
+          subnet_cidr = segment_config.subnet_cidr
+        }
+        vms = {
+          for vm_name, vm_config in segment_config.vms : vm_name => {
+            name     = "${var.environment}-${var.shared_layer.group_prefix}-${segment_name}-${vm_name}"
+            hostname = "${var.shared_layer.group_prefix}-${segment_name}-${vm_name}"
+            ip       = cidrhost(segment_config.subnet_cidr, 10 + index(keys(segment_config.vms), vm_name))
+            purpose  = vm_config.purpose
+          }
+        }
+      }
+    }
+  } : null
+}
+
+output "user_layers" {
+  description = "Detalhes das camadas de usuário"
+  value = var.enable_layers ? {
+    for user_name, user_config in var.user_layers : user_name => {
+      user_id      = user_config.user_id
+      group_prefix = user_config.group_prefix
+      segments = {
+        for segment_name, segment_config in user_config.segments : segment_name => {
+          network = {
+            name        = "${user_config.group_prefix}_${segment_name}"
+            subnet_cidr = segment_config.subnet_cidr
+          }
+          vms = {
+            for vm_name, vm_config in segment_config.vms : vm_name => {
+              name     = "${var.environment}-${user_config.group_prefix}-${segment_name}-${vm_name}"
+              hostname = "${user_config.group_prefix}-${segment_name}-${vm_name}"
+              ip       = cidrhost(segment_config.subnet_cidr, 10 + index(keys(segment_config.vms), vm_name))
+              purpose  = vm_config.purpose
+            }
+          }
+        }
+      }
+    }
+  } : null
+}
+
+output "layer_commands" {
+  description = "Comandos úteis para gerenciar camadas"
+  value = var.enable_layers ? {
+    list_networks          = "docker network ls --filter 'label=layer'"
+    list_shared_containers = "docker ps --filter 'label=layer=shared' --format 'table {{.Names}}\\t{{.Status}}\\t{{.Networks}}'"
+    list_user_containers   = "docker ps --filter 'label=layer=user' --format 'table {{.Names}}\\t{{.Status}}\\t{{.Networks}}'"
+    shell_shared           = "docker exec -it ${var.environment}-${var.shared_layer.group_prefix}-<segment>-<vm> /bin/bash"
+    shell_user             = "docker exec -it ${var.environment}-<group-prefix>-<segment>-<vm> /bin/bash"
+    list_by_group          = "docker ps --filter 'label=group=<group-prefix>' --format 'table {{.Names}}\\t{{.Status}}\\t{{.Networks}}'"
+    list_by_segment        = "docker ps --filter 'label=segment=<segment>' --format 'table {{.Names}}\\t{{.Status}}\\t{{.Networks}}'"
+  } : null
+}
+
+# Traditional infrastructure outputs
+output "ssh_access" {
+  description = "Comandos SSH para acesso às VMs externas"
   value = {
     for user_name, user_config in var.users :
     user_name => {
-      network = {
-        subnet_cidr = user_config.subnet_cidr
-        gateway     = user_config.gateway
-      }
-      
-      external_access = merge(
-        # Control VM (se existir)
-        user_config.external_access.control != null ? {
-          control = {
-            hostname = "${user_name}-control"
-            ip       = cidrhost(user_config.subnet_cidr, 10)
-            ssh_port = user_config.external_access.control.ssh_port
-            purpose  = "VM de Controle - único ponto de entrada SSH"
-          }
-        } : {},
-        
-        # VPN Server
-        {
-          vpn_server = {
-            hostname = "${user_name}-vpn-server"
-            ip       = cidrhost(user_config.subnet_cidr, 6)
-            ssh_port = user_config.external_access.vpn_server.ssh_port
-            vpn_port = user_config.external_access.vpn_server.vpn_port
-            purpose  = "VPN WireGuard - único ponto de entrada VPN"
-          }
-        }
-      )
-      
-      internal_vms = {
-        for vm_name, vm_config in user_config.internal_vms :
-        vm_name => {
-          hostname = "${user_name}-${vm_name}"
-          ip       = vm_name == "firewall" ? cidrhost(user_config.subnet_cidr, 5) : cidrhost(user_config.subnet_cidr, 20 + index([for k, v in user_config.internal_vms : k if k != "firewall"], vm_name))
-          purpose  = vm_name == "firewall" ? "VM Firewall/NAT - controla comunicação entre redes" : "VM Worker - workloads isolados"
-        }
-      }
+      for vm_name, vm_config in user_config.external_access :
+      vm_name => "ssh -p ${vm_config.ssh_port} ansible@localhost"
     }
   }
 }
 
-output "security_summary" {
-  description = "Security access matrix and isolation details"
+output "vm_ips" {
+  description = "IPs internos das VMs por usuário"
   value = {
-    isolation_level        = "Cada usuário tem rede isolada"
-    external_access_points = "Apenas Control VM e VPN Server por usuário"
-    
-    access_matrix = {
-      for user_name, user_config in var.users :
-      user_name => {
-        isolation = "Usuário ${user_name} isolado de outros usuários"
-        
-        internet_to_user = compact([
-          user_config.external_access.control != null ? "SSH via ${user_name}-control:${user_config.external_access.control.ssh_port}" : null,
-          "VPN via ${user_name}-vpn-server:${user_config.external_access.vpn_server.vpn_port}",
-        ])
-        
-        user_internal_access = compact([
-          user_config.external_access.control != null ? "Control VM pode acessar todas VMs internas via SSH" : null,
-          "VPN permite acesso completo à subnet ${user_config.subnet_cidr}",
-          "VMs internas NÃO têm acesso direto à internet",
-          "VM Firewall controla comunicação NAT entre redes",
-        ])
+    for user_name, user_config in var.users :
+    user_name => merge(
+      {
+        for vm_name, vm_config in user_config.external_access :
+        vm_name => vm_name == "vpn_server" ? cidrhost(user_config.subnet_cidr, 6) : cidrhost(user_config.subnet_cidr, 10)
+      },
+      {
+        for vm_name, vm_config in user_config.internal_vms :
+        vm_name => vm_name == "firewall" ? cidrhost(user_config.subnet_cidr, 5) : cidrhost(user_config.subnet_cidr, 20 + index([for k, v in user_config.internal_vms : k if k != "firewall"], vm_name))
       }
-    }
+    )
   }
 }
 
 output "ansible_inventory" {
-  description = "Ansible inventory in JSON format for automation"
+  description = "Inventário Ansible em formato JSON"
   value = {
     all = {
-      hosts = flatten([
-        for user_name, user_config in var.users : concat(
-          # Control VM (se existir)
-          user_config.external_access.control != null ? ["${user_name}-control"] : [],
-          # VPN Server
-          ["${user_name}-vpn-server"],
-          # Internal VMs
-          [for vm_name, vm_config in user_config.internal_vms : "${user_name}-${vm_name}"]
-        )
-      ])
-    }
-    
-    # Groups by VM type
-    control_vms = {
-      hosts = [for user_name, user_config in var.users : "${user_name}-control" if user_config.external_access.control != null]
-    }
-    
-    vpn_servers = {
-      hosts = [for user_name, user_config in var.users : "${user_name}-vpn-server"]
-    }
-    
-    firewall_vms = {
-      hosts = [for user_name, user_config in var.users : "${user_name}-firewall" if contains(keys(user_config.internal_vms), "firewall")]
-    }
-    
-    worker_vms = {
-      hosts = flatten([
-        for user_name, user_config in var.users : [
-          for vm_name, vm_config in user_config.internal_vms : "${user_name}-${vm_name}"
-          if vm_name != "firewall"
-        ]
-      ])
-    }
-    
-    # Host variables
-    _meta = {
-      hostvars = merge(
-        # External access VMs - Control
+      children = merge(
+        # Traditional infrastructure
         {
           for user_name, user_config in var.users :
-          "${user_name}-control" => {
-            ansible_host        = cidrhost(user_config.subnet_cidr, 10)
-            ansible_port        = user_config.external_access.control.ssh_port
-            ansible_user        = "ansible"
-            ansible_password    = var.default_ansible_password
-            user_group          = user_name
-            vm_type             = "external"
-            service_type        = "control"
-            has_external_access = true
-            subnet_cidr         = user_config.subnet_cidr
-            gateway             = user_config.gateway
-            cpus                = user_config.external_access.control.cpus
-            memory              = user_config.external_access.control.memory
-          }
-          if user_config.external_access.control != null
-        },
-        # External access VMs - VPN Server
-        {
-          for user_name, user_config in var.users :
-          "${user_name}-vpn-server" => {
-            ansible_host        = cidrhost(user_config.subnet_cidr, 6)
-            ansible_port        = user_config.external_access.vpn_server.ssh_port
-            ansible_user        = "ansible"
-            ansible_password    = var.default_ansible_password
-            user_group          = user_name
-            vm_type             = "external"
-            service_type        = "vpn-server"
-            has_external_access = true
-            subnet_cidr         = user_config.subnet_cidr
-            gateway             = user_config.gateway
-            cpus                = user_config.external_access.vpn_server.cpus
-            memory              = user_config.external_access.vpn_server.memory
-            vpn_port            = user_config.external_access.vpn_server.vpn_port
+          "${user_name}_traditional" => {
+            hosts = merge(
+              {
+                for vm_name, vm_config in user_config.external_access :
+                "${user_name}-${vm_name}" => {
+                  ansible_host = vm_name == "vpn_server" ? cidrhost(user_config.subnet_cidr, 6) : cidrhost(user_config.subnet_cidr, 10)
+                  ansible_ssh_common_args = "-o ProxyCommand='ssh -p ${vm_config.ssh_port} -W %h:%p ansible@localhost'"
+                  vm_type = "external"
+                }
+              },
+              {
+                for vm_name, vm_config in user_config.internal_vms :
+                "${user_name}-${vm_name}" => {
+                  ansible_host = vm_name == "firewall" ? cidrhost(user_config.subnet_cidr, 5) : cidrhost(user_config.subnet_cidr, 20 + index([for k, v in user_config.internal_vms : k if k != "firewall"], vm_name))
+                  vm_type = "internal"
+                }
+              }
+            )
           }
         },
-        # Internal VMs (sem SSH externo)
-        merge([
-          for user_name, user_config in var.users : {
-            for vm_name, vm_config in user_config.internal_vms :
-            "${user_name}-${vm_name}" => {
-              ansible_host        = vm_name == "firewall" ? cidrhost(user_config.subnet_cidr, 5) : cidrhost(user_config.subnet_cidr, 20 + index([for k, v in user_config.internal_vms : k if k != "firewall"], vm_name))
-              ansible_user        = "ansible"
-              ansible_password    = var.default_ansible_password
-              user_group          = user_name
-              vm_type             = "internal"
-              service_type        = vm_name == "firewall" ? "firewall" : "worker"
-              has_external_access = false
-              subnet_cidr         = user_config.subnet_cidr
-              gateway             = user_config.gateway
-              cpus                = vm_config.cpus
-              memory              = vm_config.memory
-            }
+        # Layered infrastructure
+        var.enable_layers ? {
+          shared_layer = {
+            hosts = merge([
+              for segment_name, segment_config in var.shared_layer.segments : {
+                for vm_name, vm_config in segment_config.vms : "${var.shared_layer.group_prefix}-${segment_name}-${vm_name}" => {
+                  ansible_host = cidrhost(segment_config.subnet_cidr, 10 + index(keys(segment_config.vms), vm_name))
+                  layer = "shared"
+                  segment = segment_name
+                  group = var.shared_layer.group_prefix
+                }
+              }
+            ]...)
           }
-        ]...)
+        } : {},
+        var.enable_layers ? {
+          for user_name, user_config in var.user_layers :
+          "${user_name}_layer" => {
+            hosts = merge([
+              for segment_name, segment_config in user_config.segments : {
+                for vm_name, vm_config in segment_config.vms : "${user_config.group_prefix}-${segment_name}-${vm_name}" => {
+                  ansible_host = cidrhost(segment_config.subnet_cidr, 10 + index(keys(segment_config.vms), vm_name))
+                  layer = "user"
+                  segment = segment_name
+                  user = user_name
+                  group = user_config.group_prefix
+                }
+              }
+            ]...)
+          }
+        } : {}
       )
     }
-  }
-  sensitive = true
-}
-
-output "container_names" {
-  description = "List of Docker containers created"
-  value = flatten([
-    for user_name, user_config in var.users : concat(
-      user_config.external_access.control != null ? ["${var.environment}-${user_name}-control"] : [],
-      ["${var.environment}-${user_name}-vpn-server"],
-      [for vm_name, vm_config in user_config.internal_vms : "${var.environment}-${user_name}-${vm_name}"]
-    )
-  ])
-}
-
-output "network_names" {
-  description = "List of Docker networks created"
-  value = [for user_name, user_config in var.users : "${var.environment}-${user_name}-network"]
-}
-
-output "volume_names" {
-  description = "List of Docker volumes created"
-  value = ["${var.environment}-ansible-ssh-keys"]
-}
-
-output "management_commands" {
-  description = "Useful Docker management commands"
-  value = {
-    list_containers = "docker ps --filter 'name=${var.environment}-' --format 'table {{.Names}}\\t{{.Status}}\\t{{.Ports}}'"
-    shell           = "docker exec -it ${var.environment}-<user>-<vm> /bin/bash"
-    logs            = "docker logs ${var.environment}-<user>-<vm>  # Example: docker logs ${var.environment}-rafael-control"
-    stop_all        = "docker stop $(docker ps -q --filter 'name=${var.environment}-')"
-    remove_all      = "docker rm $(docker ps -aq --filter 'name=${var.environment}-')"
   }
 }
