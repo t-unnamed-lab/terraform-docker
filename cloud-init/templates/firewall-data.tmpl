@@ -1,0 +1,302 @@
+#cloud-config
+hostname: ${hostname}
+fqdn: ${hostname}.${domain}
+manage_etc_hosts: true
+timezone: ${timezone}
+
+network:
+  version: 2
+  ethernets:
+    ${interface}:
+      dhcp4: false
+      addresses:
+        - ${ip_address}/${prefix}
+      gateway4: ${gateway}
+      nameservers:
+        addresses:
+%{ for dns in dns_servers ~}
+          - ${dns}
+%{ endfor ~}
+
+users:
+  - name: ansible
+    groups: sudo
+    shell: /bin/bash
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    lock_passwd: false
+    ssh_authorized_keys:
+%{ for key in ssh_authorized_keys ~}
+      - ${key}
+%{ endfor ~}
+
+ssh_pwauth: true
+chpasswd:
+  list: |
+    ansible:${default_ansible_password}
+  expire: false
+
+packages:
+  - nftables
+  - iptables
+  - conntrack
+
+write_files:
+  - path: /etc/nftables.conf
+    permissions: '0644'
+    content: |
+      #!/usr/sbin/nft -f
+
+      flush ruleset
+
+      table inet filter {
+        # Track established connections
+        chain established_related {
+          type filter hook input priority -10; policy accept;
+          ct state established,related accept
+        }
+
+        chain input {
+          type filter hook input priority 0; policy drop;
+
+          # Accept loopback
+          iif lo accept
+
+          # Accept established connections
+          ct state established,related accept
+
+          # Accept ICMP (ping)
+          ip protocol icmp accept
+          ip6 nexthdr icmpv6 accept
+
+          # Accept SSH from control VM
+          ip saddr ${control_ip} tcp dport 22 accept comment "SSH from control"
+
+          # Accept SSH from VPN server
+          ip saddr ${vpn_ip} tcp dport 22 accept comment "SSH from VPN"
+
+          # Accept DNS queries from tenant network
+          ip saddr ${tenant_network} udp dport 53 accept comment "DNS"
+          ip saddr ${tenant_network} tcp dport 53 accept comment "DNS TCP"
+
+          # Accept DHCP (if acting as DHCP server)
+          udp dport { 67, 68 } accept comment "DHCP"
+
+          # Drop invalid packets
+          ct state invalid drop
+
+          # Log and drop everything else
+          log prefix "FIREWALL-INPUT-DROP: " flags all counter drop
+        }
+
+        chain forward {
+          type filter hook forward priority 0; policy drop;
+
+          # Accept established connections
+          ct state established,related accept
+
+          # Allow control VM to reach all internal VMs
+          ip saddr ${control_ip} ip daddr ${tenant_network} accept comment "Control to internal"
+
+          # Allow VPN network to reach internal network
+          ip saddr ${vpn_network} ip daddr ${tenant_network} accept comment "VPN to internal"
+
+          # Allow internal VMs to reach each other
+          ip saddr ${tenant_network} ip daddr ${tenant_network} accept comment "Internal to internal"
+
+          # Allow internal VMs to reach internet (NAT)
+          ip saddr ${tenant_network} ip daddr != ${tenant_network} accept comment "Internal to external"
+
+          # ---CUSTOM-FORWARD-RULES---
+
+          # Log and drop everything else
+          log prefix "FIREWALL-FORWARD-DROP: " flags all counter drop
+        }
+
+        chain output {
+          type filter hook output priority 0; policy accept;
+          # Allow all outbound traffic
+        }
+      }
+
+      table inet nat {
+        chain prerouting {
+          type nat hook prerouting priority -100; policy accept;
+          # Port forwarding rules can be added here
+          # ---DNAT-RULES---
+        }
+
+        chain postrouting {
+          type nat hook postrouting priority 100; policy accept;
+          # Masquerade traffic from tenant network
+          ip saddr ${tenant_network} oif ${external_interface} masquerade
+        }
+      }
+
+  - path: /opt/firewall-manager.sh
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      # Script to manage firewall rules dynamically
+
+      NFT_CONFIG="/etc/nftables.conf"
+      RULES_DIR="/etc/nftables.d"
+
+      add_forward_rule() {
+          src=$1
+          dst=$2
+          port=$3
+          proto=$${4:-tcp}
+
+          if [ -z "$src" ] || [ -z "$dst" ]; then
+              echo "Usage: $0 add_forward <src_ip> <dst_ip> [port] [proto]"
+              exit 1
+          fi
+
+          rule="ip saddr $src ip daddr $dst"
+          [ -n "$port" ] && rule="$rule $proto dport $port"
+          rule="$rule accept comment \"Custom rule: $src -> $dst\""
+
+          # Add to running config
+          nft add rule inet filter forward $rule
+
+          echo "Added forward rule: $rule"
+      }
+
+      add_port_forward() {
+          external_port=$1
+          internal_ip=$2
+          internal_port=$3
+          proto=$${4:-tcp}
+
+          if [ -z "$external_port" ] || [ -z "$internal_ip" ]; then
+              echo "Usage: $0 port_forward <external_port> <internal_ip> [internal_port] [proto]"
+              exit 1
+          fi
+
+          [ -z "$internal_port" ] && internal_port=$external_port
+
+          # Add DNAT rule
+          nft add rule inet nat prerouting $proto dport $external_port dnat to $internal_ip:$internal_port
+
+          # Add forward rule
+          nft add rule inet filter forward ip daddr $internal_ip $proto dport $internal_port accept
+
+          echo "Added port forward: $external_port -> $internal_ip:$internal_port ($proto)"
+      }
+
+      remove_rule() {
+          handle=$1
+
+          if [ -z "$handle" ]; then
+              echo "Usage: $0 remove <handle_number>"
+              echo "Use 'list' to see rule handles"
+              exit 1
+          fi
+
+          # Find and delete rule by handle
+          nft -a list ruleset | grep "handle $handle" && nft delete rule inet filter forward handle $handle
+      }
+
+      list_rules() {
+          echo "=== Filter Rules ==="
+          nft -a list table inet filter
+
+          echo ""
+          echo "=== NAT Rules ==="
+          nft -a list table inet nat
+      }
+
+      reload() {
+          nft -f "$NFT_CONFIG"
+          echo "Firewall rules reloaded from $NFT_CONFIG"
+      }
+
+      save() {
+          nft list ruleset > "$NFT_CONFIG.new"
+          mv "$NFT_CONFIG.new" "$NFT_CONFIG"
+          echo "Current rules saved to $NFT_CONFIG"
+      }
+
+      status() {
+          echo "=== Connection Tracking ==="
+          conntrack -L 2>/dev/null | head -20
+
+          echo ""
+          echo "=== Rule Counters ==="
+          nft list ruleset | grep -E "(counter|packets|bytes)"
+      }
+
+      case "$1" in
+          add_forward) add_forward_rule "$2" "$3" "$4" "$5" ;;
+          port_forward) add_port_forward "$2" "$3" "$4" "$5" ;;
+          remove) remove_rule "$2" ;;
+          list) list_rules ;;
+          reload) reload ;;
+          save) save ;;
+          status) status ;;
+          *)
+              echo "Firewall Manager for ${tenant_name}"
+              echo "Usage: $0 {add_forward|port_forward|remove|list|reload|save|status}"
+              echo ""
+              echo "Commands:"
+              echo "  add_forward <src> <dst> [port] [proto] - Add forward rule"
+              echo "  port_forward <ext_port> <int_ip> [int_port] [proto] - Add DNAT"
+              echo "  remove <handle> - Remove rule by handle"
+              echo "  list - List all rules with handles"
+              echo "  reload - Reload rules from config file"
+              echo "  save - Save current rules to config file"
+              echo "  status - Show connection tracking and counters"
+              ;;
+      esac
+
+  - path: /etc/sysctl.d/99-firewall.conf
+    permissions: '0644'
+    content: |
+      # Enable IP forwarding
+      net.ipv4.ip_forward = 1
+      net.ipv6.conf.all.forwarding = 1
+
+      # Security hardening
+      net.ipv4.conf.all.rp_filter = 1
+      net.ipv4.conf.default.rp_filter = 1
+      net.ipv4.conf.all.accept_source_route = 0
+      net.ipv4.conf.default.accept_source_route = 0
+      net.ipv4.conf.all.accept_redirects = 0
+      net.ipv4.conf.default.accept_redirects = 0
+      net.ipv4.conf.all.secure_redirects = 1
+      net.ipv4.conf.default.secure_redirects = 1
+      net.ipv4.conf.all.send_redirects = 0
+      net.ipv4.conf.default.send_redirects = 0
+
+      # SYN flood protection
+      net.ipv4.tcp_syncookies = 1
+      net.ipv4.tcp_max_syn_backlog = 2048
+      net.ipv4.tcp_synack_retries = 2
+      net.ipv4.tcp_syn_retries = 5
+
+      # Log martians
+      net.ipv4.conf.all.log_martians = 1
+      net.ipv4.conf.default.log_martians = 1
+
+      # Connection tracking tuning
+      net.netfilter.nf_conntrack_max = 65536
+      net.netfilter.nf_conntrack_tcp_timeout_established = 432000
+
+runcmd:
+  # Apply sysctl settings
+  - sysctl --system
+
+  # Load nftables modules
+  - modprobe nf_tables
+  - modprobe nft_chain_nat
+  - modprobe nf_conntrack
+
+  # Enable and start nftables
+  - systemctl enable nftables
+  - systemctl start nftables
+
+  # Apply firewall rules
+  - nft -f /etc/nftables.conf
+
+  # Mark completion
+  - [ sh, -c, "echo Firewall configured > /etc/cloud/cloud-init.done" ]

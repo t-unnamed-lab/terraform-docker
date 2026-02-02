@@ -1,0 +1,194 @@
+#cloud-config
+hostname: ${hostname}
+fqdn: ${hostname}.${domain}
+manage_etc_hosts: true
+timezone: ${timezone}
+
+network:
+  version: 2
+  ethernets:
+    ${interface}:
+      dhcp4: false
+      addresses:
+        - ${ip_address}/${prefix}
+      gateway4: ${gateway}
+      nameservers:
+        addresses:
+%{ for dns in dns_servers ~}
+          - ${dns}
+%{ endfor ~}
+
+users:
+  - name: ansible
+    groups: sudo
+    shell: /bin/bash
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    lock_passwd: false
+    ssh_authorized_keys:
+%{ for key in ssh_authorized_keys ~}
+      - ${key}
+%{ endfor ~}
+
+ssh_pwauth: true
+chpasswd:
+  list: |
+    ansible:${default_ansible_password}
+  expire: false
+
+packages:
+  - curl
+  - ca-certificates
+
+write_files:
+  - path: /etc/coredns/Corefile
+    permissions: '0644'
+    content: |
+      # Primary zone for tenant
+      ${tenant_domain} {
+        hosts /etc/coredns/hosts.${tenant_name} {
+          fallthrough
+        }
+        log
+        errors
+      }
+
+      # Reverse DNS for tenant subnet
+      ${reverse_zone} {
+        hosts /etc/coredns/hosts.${tenant_name} {
+          fallthrough
+        }
+        log
+        errors
+      }
+
+      # Forward all other queries to upstream DNS
+      . {
+        forward . 1.1.1.1 8.8.8.8
+        cache 30
+        log
+        errors
+      }
+
+  - path: /etc/coredns/hosts.${tenant_name}
+    permissions: '0644'
+    content: |
+      # Hosts file for tenant: ${tenant_name}
+      # Format: IP FQDN short-name
+
+      # Control VM (jump host)
+      ${control_ip}    control.${tenant_domain} control
+
+      # VPN Server
+      ${vpn_ip}        vpn.${tenant_domain} vpn
+
+      # Firewall/Router
+      ${firewall_ip}   firewall.${tenant_domain} firewall
+
+      # CoreDNS itself
+      ${ip_address}    dns.${tenant_domain} dns coredns
+
+      # Additional hosts will be added dynamically via API
+      # ---AUTO-GENERATED-HOSTS-BELOW---
+
+  - path: /opt/coredns-manager.sh
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      # Script to manage CoreDNS hosts entries
+
+      HOSTS_FILE="/etc/coredns/hosts.${tenant_name}"
+
+      add_host() {
+          ip=$1
+          fqdn=$2
+          shortname=$3
+
+          if [ -z "$ip" ] || [ -z "$fqdn" ]; then
+              echo "Usage: $0 add <ip> <fqdn> [shortname]"
+              exit 1
+          fi
+
+          # Check if entry already exists
+          if grep -q "^$ip " "$HOSTS_FILE"; then
+              echo "Entry for $ip already exists, updating..."
+              sed -i "/^$ip /d" "$HOSTS_FILE"
+          fi
+
+          # Add entry
+          echo "$ip    $fqdn $shortname" >> "$HOSTS_FILE"
+          echo "Added: $ip -> $fqdn ($shortname)"
+
+          # Reload CoreDNS
+          systemctl reload coredns 2>/dev/null || pkill -SIGHUP coredns
+      }
+
+      remove_host() {
+          ip_or_name=$1
+
+          if [ -z "$ip_or_name" ]; then
+              echo "Usage: $0 remove <ip_or_hostname>"
+              exit 1
+          fi
+
+          sed -i "/$ip_or_name/d" "$HOSTS_FILE"
+          echo "Removed entries matching: $ip_or_name"
+
+          # Reload CoreDNS
+          systemctl reload coredns 2>/dev/null || pkill -SIGHUP coredns
+      }
+
+      list_hosts() {
+          echo "Current hosts in $HOSTS_FILE:"
+          echo "---"
+          cat "$HOSTS_FILE"
+      }
+
+      case "$1" in
+          add) add_host "$2" "$3" "$4" ;;
+          remove) remove_host "$2" ;;
+          list) list_hosts ;;
+          *) echo "Usage: $0 {add|remove|list}" ;;
+      esac
+
+  - path: /etc/systemd/system/coredns.service
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=CoreDNS DNS Server
+      After=network.target
+
+      [Service]
+      Type=simple
+      User=coredns
+      Group=coredns
+      ExecStart=/usr/local/bin/coredns -conf /etc/coredns/Corefile
+      Restart=on-failure
+      RestartSec=5
+      LimitNOFILE=8192
+
+      [Install]
+      WantedBy=multi-user.target
+
+runcmd:
+  # Create coredns user
+  - useradd -r -d /etc/coredns -s /usr/sbin/nologin coredns || true
+
+  # Download and install CoreDNS
+  - |
+    COREDNS_VERSION="1.11.1"
+    curl -LO "https://github.com/coredns/coredns/releases/download/v$${COREDNS_VERSION}/coredns_$${COREDNS_VERSION}_linux_amd64.tgz"
+    tar -xzf "coredns_$${COREDNS_VERSION}_linux_amd64.tgz"
+    mv coredns /usr/local/bin/
+    chmod +x /usr/local/bin/coredns
+    rm -f "coredns_$${COREDNS_VERSION}_linux_amd64.tgz"
+
+  # Set ownership
+  - chown -R coredns:coredns /etc/coredns
+
+  # Enable and start CoreDNS
+  - systemctl daemon-reload
+  - systemctl enable coredns
+  - systemctl start coredns
+
+  # Mark completion
+  - [ sh, -c, "echo CoreDNS configured > /etc/cloud/cloud-init.done" ]
