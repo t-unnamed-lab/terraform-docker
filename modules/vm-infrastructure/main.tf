@@ -56,15 +56,24 @@ locals {
 # TRADITIONAL INFRASTRUCTURE (quando enable_layers = false ou coexistindo)
 # =============================================================================
 
+# Cloud-init template file selection based on service type
+locals {
+  cloud_init_templates = {
+    "vpn-server" = "${path.root}/../../cloud-init/templates/vpn-server-data.tmpl"
+    "firewall"   = "${path.root}/../../cloud-init/templates/firewall-data.tmpl"
+    "coredns"    = "${path.root}/../../cloud-init/templates/coredns-data.tmpl"
+    "gateway"    = "${path.root}/../../cloud-init/templates/user-data.tmpl"
+    "worker"     = "${path.root}/../../cloud-init/templates/user-data.tmpl"
+  }
+}
+
 # Cloud-init templates
 resource "local_file" "cloud_init_user_data" {
   for_each = local.all_vms
 
   filename = "${local.cloud_init_dir}/${each.key}/user-data"
   content = templatefile(
-    each.value.service_type == "vpn-server" ? 
-      "${path.root}/../../cloud-init/templates/vpn-server-data.tmpl" : 
-      "${path.root}/../../cloud-init/templates/user-data.tmpl",
+    lookup(local.cloud_init_templates, each.value.service_type, "${path.root}/../../cloud-init/templates/user-data.tmpl"),
     merge(
       {
         hostname     = each.key
@@ -87,16 +96,33 @@ resource "local_file" "cloud_init_user_data" {
         gateway      = each.value.gateway
         dns_servers  = var.cloud_init_dns_servers
         ssh_authorized_keys = var.cloud_init_ssh_authorized_keys
+        default_ansible_password = var.default_ansible_password
       },
+      # VPN server specific vars
       each.value.service_type == "vpn-server" ? {
         vpn_port = each.value.vpn_port
         vpn_subnet = "10.0.0.0/24"
         vpn_private_key = var.wireguard_private_key
         vpn_public_key = var.wireguard_public_key
-        default_ansible_password = var.default_ansible_password
-      } : {
-        default_ansible_password = var.default_ansible_password
-      }
+      } : {},
+      # Firewall specific vars
+      each.value.service_type == "firewall" ? {
+        tenant_name       = each.value.user_name
+        tenant_network    = each.value.subnet_cidr
+        vpn_network       = "10.0.0.0/24"
+        control_ip        = cidrhost(each.value.subnet_cidr, 10)
+        vpn_ip            = cidrhost(each.value.subnet_cidr, 6)
+        external_interface = var.cloud_init_interface
+      } : {},
+      # CoreDNS specific vars
+      each.value.service_type == "coredns" ? {
+        tenant_name    = each.value.user_name
+        tenant_domain  = "${each.value.user_name}.${var.cloud_init_domain}"
+        reverse_zone   = "${join(".", reverse(split(".", split("/", each.value.subnet_cidr)[0])))}.in-addr.arpa"
+        control_ip     = cidrhost(each.value.subnet_cidr, 10)
+        vpn_ip         = cidrhost(each.value.subnet_cidr, 6)
+        firewall_ip    = cidrhost(each.value.subnet_cidr, 5)
+      } : {}
     )
   )
 }
