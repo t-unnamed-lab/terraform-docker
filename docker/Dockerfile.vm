@@ -2,62 +2,68 @@ FROM debian:13
 
 # Metadados
 LABEL maintainer="Rafael Friederick <rafaelmfried@users.noreply.github.com>" \
-      description="Ansible VM Simulation - Debian 13 with QEMU/KVM" \
-      version="1.0" \
+      description="Lab VM Simulation - Debian 13 with systemd" \
+      version="2.0" \
       github="https://github.com/rafaelmfried"
 
 # Variáveis de ambiente
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
     LANGUAGE=C.UTF-8 \
-    LC_ALL=C.UTF-8
+    LC_ALL=C.UTF-8 \
+    container=docker
 
-# Instalar QEMU/KVM e ferramentas de virtualização
+# Instalar systemd, SSH e ferramentas essenciais (sem QEMU)
 RUN apt update && \
     apt install -y --no-install-recommends \
         systemd \
         systemd-sysv \
-        qemu-kvm \
-        qemu-utils \
-        qemu-system-x86 \
-        libvirt-daemon-system \
-        libvirt-clients \
-        bridge-utils \
-        virtinst \
-        ovmf \
-        cloud-image-utils \
-        cloud-init \
+        systemd-journal-remote \
+        dbus \
         openssh-server \
         python3 \
         python3-pip \
         sudo \
-        wget \
         curl \
-        unzip \
+        wget \
         vim \
         nano \
+        net-tools \
+        iputils-ping \
+        iproute2 \
+        procps \
+        ca-certificates \
     && apt clean \
     && rm -rf /var/lib/apt/lists/* \
     && rm -rf /tmp/* \
     && rm -rf /var/tmp/*
 
-# Configurar cloud-init para NoCloud
-RUN printf 'datasource_list: [ NoCloud, None ]\n' > /etc/cloud/cloud.cfg.d/90_docker_datasource.cfg
+# Configurar systemd para container
+RUN cd /lib/systemd/system/sysinit.target.wants/ && \
+    rm -f $(ls | grep -v systemd-tmpfiles-setup) && \
+    rm -f /lib/systemd/system/multi-user.target.wants/* && \
+    rm -f /etc/systemd/system/*.wants/* && \
+    rm -f /lib/systemd/system/local-fs.target.wants/* && \
+    rm -f /lib/systemd/system/sockets.target.wants/*udev* && \
+    rm -f /lib/systemd/system/sockets.target.wants/*initctl* && \
+    rm -f /lib/systemd/system/basic.target.wants/* && \
+    rm -f /lib/systemd/system/anaconda.target.wants/*
 
-# Configurar grupos para KVM
-RUN usermod -a -G kvm root
+# Configurar journald para persistir logs
+RUN mkdir -p /var/log/journal && \
+    systemd-tmpfiles --create --prefix /var/log/journal
 
 # Criar usuário ansible
 RUN groupadd -r ansible && \
-    useradd -r -g ansible -G kvm,libvirt -m -d /home/ansible -s /bin/bash ansible && \
+    useradd -r -g ansible -m -d /home/ansible -s /bin/bash ansible && \
     echo 'ansible:ansible' | chpasswd && \
     usermod -aG sudo ansible && \
     echo 'ansible ALL=(ALL) NOPASSWD:ALL' >> /etc/sudoers
 
 # Configurar SSH
 RUN mkdir -p /var/run/sshd && \
-    echo 'PermitRootLogin yes' >> /etc/ssh/sshd_config && \
-    echo 'PasswordAuthentication yes' >> /etc/ssh/sshd_config && \
+    sed -i 's/#PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config && \
+    sed -i 's/#PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config && \
     echo 'root:ansible' | chpasswd
 
 # Configurar diretórios SSH
@@ -67,26 +73,21 @@ RUN mkdir -p /home/ansible/.ssh /root/.ssh && \
     chmod 600 /home/ansible/.ssh/authorized_keys /root/.ssh/authorized_keys && \
     chown -R ansible:ansible /home/ansible/.ssh
 
-# SSH keys serão configuradas via Ansible Vault durante o provisionamento
-
-# Criar diretórios para VMs
-RUN mkdir -p /home/ansible/{vms,iso,images} && \
-    chown -R ansible:ansible /home/ansible
-
 # Habilitar SSH no systemd
-RUN ln -sf /lib/systemd/system/ssh.service /etc/systemd/system/multi-user.target.wants/ssh.service
+RUN systemctl enable ssh
 
-# Ambiente para systemd em container
-ENV container=docker
-
-# Expor portas
-EXPOSE 22 5900-5910
+# Expor porta SSH
+EXPOSE 22
 
 # Sinal correto para systemd
 STOPSIGNAL SIGRTMIN+3
 
-# Healthcheck removido temporariamente para teste
-# HEALTHCHECK --interval=1m --timeout=10s --start-period=20s CMD systemctl is-system-running --quiet || exit 1
+# Volume para cgroup (necessário para systemd)
+VOLUME ["/sys/fs/cgroup", "/run", "/run/lock"]
+
+# Healthcheck via systemd
+HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
+    CMD systemctl is-system-running --quiet || systemctl is-system-running | grep -q "running\|degraded"
 
 # Comando de inicialização
-CMD ["/sbin/init"]
+CMD ["/lib/systemd/systemd"]

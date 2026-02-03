@@ -1,0 +1,134 @@
+FROM debian:13
+
+# Metadados
+LABEL maintainer="Rafael Friederick <rafaelmfried@users.noreply.github.com>" \
+      description="Ansible Control Node - Debian 13 with systemd" \
+      version="2.0" \
+      github="https://github.com/rafaelmfried"
+
+# Variáveis de ambiente
+ENV DEBIAN_FRONTEND=noninteractive \
+    LANG=C.UTF-8 \
+    LANGUAGE=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    PYTHONUNBUFFERED=1 \
+    container=docker
+
+# Atualizar repositórios e instalar dependências do sistema
+RUN apt update && \
+    apt install -y --no-install-recommends \
+        systemd \
+        systemd-sysv \
+        dbus \
+        openssh-server \
+        openssh-client \
+        python3 \
+        python3-pip \
+        python3-venv \
+        python3-dev \
+        sshpass \
+        git \
+        curl \
+        wget \
+        vim \
+        nano \
+        jq \
+        tree \
+        sudo \
+        ca-certificates \
+        gnupg \
+        net-tools \
+        iputils-ping \
+        iproute2 \
+        procps \
+    && apt clean \
+    && rm -rf /var/lib/apt/lists/* \
+    && rm -rf /tmp/* \
+    && rm -rf /var/tmp/*
+
+# Configurar systemd para container
+RUN cd /lib/systemd/system/sysinit.target.wants/ && \
+    rm -f $(ls | grep -v systemd-tmpfiles-setup) && \
+    rm -f /lib/systemd/system/multi-user.target.wants/* && \
+    rm -f /etc/systemd/system/*.wants/* && \
+    rm -f /lib/systemd/system/local-fs.target.wants/* && \
+    rm -f /lib/systemd/system/sockets.target.wants/*udev* && \
+    rm -f /lib/systemd/system/sockets.target.wants/*initctl* && \
+    rm -f /lib/systemd/system/basic.target.wants/* && \
+    rm -f /lib/systemd/system/anaconda.target.wants/*
+
+# Configurar journald para persistir logs
+RUN mkdir -p /var/log/journal && \
+    systemd-tmpfiles --create --prefix /var/log/journal
+
+# Instalar Ansible e ferramentas relacionadas via pip
+RUN python3 -m pip install --no-cache-dir --break-system-packages \
+        ansible \
+        ansible-core \
+        ansible-lint \
+        yamllint \
+        jmespath \
+        netaddr \
+        requests
+
+# Criar usuário ansible
+RUN groupadd -r ansible && \
+    useradd -r -g ansible -m -d /home/ansible -s /bin/bash ansible && \
+    echo 'ansible:ansible' | chpasswd && \
+    usermod -aG sudo ansible && \
+    echo 'ansible ALL=(ALL) NOPASSWD:ALL' >> /etc/sudoers
+
+# Configurar SSH server
+RUN mkdir -p /var/run/sshd && \
+    sed -i 's/#PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config && \
+    sed -i 's/#PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config && \
+    echo 'root:ansible' | chpasswd
+
+# Configurar SSH client e keys para o usuário ansible
+RUN mkdir -p /home/ansible/.ssh && \
+    ssh-keygen -t ed25519 -f /home/ansible/.ssh/id_ed25519 -N "" && \
+    ssh-keygen -t rsa -b 4096 -f /home/ansible/.ssh/id_rsa -N "" && \
+    chmod 700 /home/ansible/.ssh && \
+    chmod 600 /home/ansible/.ssh/id_* && \
+    chmod 644 /home/ansible/.ssh/*.pub && \
+    touch /home/ansible/.ssh/authorized_keys && \
+    chmod 600 /home/ansible/.ssh/authorized_keys && \
+    chown -R ansible:ansible /home/ansible/.ssh
+
+# Configurar SSH client config
+RUN echo "Host *" > /home/ansible/.ssh/config && \
+    echo "    StrictHostKeyChecking no" >> /home/ansible/.ssh/config && \
+    echo "    UserKnownHostsFile /dev/null" >> /home/ansible/.ssh/config && \
+    echo "    LogLevel QUIET" >> /home/ansible/.ssh/config && \
+    chmod 600 /home/ansible/.ssh/config && \
+    chown ansible:ansible /home/ansible/.ssh/config
+
+# Criar estrutura de diretórios do Ansible
+RUN mkdir -p \
+    /home/ansible/playbooks \
+    /home/ansible/roles \
+    /home/ansible/inventory \
+    /home/ansible/group_vars \
+    /home/ansible/host_vars \
+    /home/ansible/collections \
+    /home/ansible/plugins && \
+    chown -R ansible:ansible /home/ansible
+
+# Habilitar SSH no systemd
+RUN systemctl enable ssh
+
+# Expor porta SSH
+EXPOSE 22
+
+# Sinal correto para systemd
+STOPSIGNAL SIGRTMIN+3
+
+# Volume para cgroup (necessário para systemd)
+VOLUME ["/sys/fs/cgroup", "/run", "/run/lock"]
+
+# Healthcheck
+HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
+    CMD systemctl is-system-running --quiet || systemctl is-system-running | grep -q "running\|degraded"
+
+# Comando de inicialização (systemd)
+CMD ["/lib/systemd/systemd"]
